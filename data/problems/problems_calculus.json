@@ -1,0 +1,563 @@
+{
+  "schema_version": "1.0.0",
+  "subject": "calculus",
+  "package": "Goi 1 - Ngan hang de Toan",
+  "team": "HKT",
+  "last_updated": "2026-12-05",
+  "notes": "Placeholder tham so trong template viet dang [[ten]]. Truong expected_answer_latex va answer_template_latex chi chua bieu thuc LaTeX thuan tuy de parse_latex_safe (Goi 2) doc truc tiep. Bieu thuc *_sympy viet theo cu phap SymPy. DNE = gioi han khong ton tai; oo = +vo cung.",
+  "problems": [
+    {
+      "problem_id": "CALC_01",
+      "subject": "calculus",
+      "topic": "limit",
+      "subtopic": "dang vo dinh 0/0, L'Hopital, gioi han co ban",
+      "difficulty": "easy",
+      "prompt_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to 0} \\frac{e^{x} - 1}{x}$.",
+      "expected_answer_latex": "1",
+      "expected_answer_sympy": "1",
+      "check_type": "limit",
+      "sympy_spec": {
+        "expression": "(exp(x) - 1)/x",
+        "variable": "x",
+        "point": "0"
+      },
+      "solution_steps_latex": [
+        "Khi $x \\to 0$: tử $e^{x} - 1 \\to 0$, mẫu $x \\to 0$ nên giới hạn có dạng vô định $\\frac{0}{0}$.",
+        "Tử và mẫu khả vi trong lân cận $0$, đạo hàm mẫu $(x)' = 1 \\neq 0$. Áp dụng quy tắc L'Hôpital: $\\lim_{x \\to 0} \\frac{e^{x}}{1}$.",
+        "Thay $x = 0$ được $e^{0} = 1$. (Cách khác: dùng vô cùng bé tương đương $e^{x} - 1 \\sim x$ khi $x \\to 0$.)"
+      ],
+      "rubric": {
+        "scale": [0, 2],
+        "criteria": [
+          {
+            "criterion_id": "CALC_01_R1",
+            "tier1_question": "Ở bước dùng L'Hôpital, điều kiện nào cho phép em áp dụng quy tắc này?",
+            "score_2": "Nêu đúng đủ ý: giới hạn có dạng vô định 0/0 (hoặc ∞/∞); tử và mẫu khả vi gần điểm đang xét, đạo hàm của mẫu khác 0 quanh điểm đó; giới hạn của tỉ số hai đạo hàm tồn tại (hữu hạn hoặc vô cùng).",
+            "score_1": "Chỉ nêu được điều kiện dạng vô định 0/0 hoặc ∞/∞, thiếu điều kiện khả vi hoặc sự tồn tại giới hạn tỉ số đạo hàm.",
+            "score_0": "Không nêu được điều kiện hoặc nêu sai bản chất (ví dụ: cứ phân thức là đạo hàm tử trên đạo hàm mẫu).",
+            "keywords": ["0/0", "vô định", "khả vi", "đạo hàm mẫu khác 0", "giới hạn tỉ số đạo hàm tồn tại"]
+          }
+        ]
+      },
+      "variant_templates": [
+        {
+          "template_id": "CALC_01_V1",
+          "tier": 2,
+          "change_type": "doi_tham_so",
+          "prompt_template_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to 0} \\frac{e^{[[a]]x} - 1}{x}$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 9 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "[[a]]",
+          "answer_template_sympy": "a",
+          "check_type": "limit",
+          "example": { "params": { "a": 3 }, "answer_latex": "3" }
+        },
+        {
+          "template_id": "CALC_01_V2",
+          "tier": 2,
+          "change_type": "mat_dang_vo_dinh",
+          "prompt_template_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to 0} \\frac{e^{x} + [[b]]}{x}$ (nếu không tồn tại giới hạn hữu hạn hay vô cùng xác định, ghi $\\text{DNE}$).",
+          "params": {
+            "b": { "type": "integer", "min": 1, "max": 9 }
+          },
+          "constraints": ["Gt(1 + b, 0)"],
+          "answer_template_latex": "\\text{DNE}",
+          "display_answer_latex": "\\text{Không tồn tại } \\left(\\lim_{x \\to 0^{+}} = +\\infty,\\ \\lim_{x \\to 0^{-}} = -\\infty\\right)",
+          "answer_template_sympy": "DNE",
+          "check_type": "limit",
+          "trap_note": "Tử tiến tới 1 + b > 0 nên KHÔNG còn dạng 0/0, không được dùng L'Hôpital. Ai áp dụng máy móc sẽ ra 1 (sai). Giới hạn phải +∞, giới hạn trái -∞ nên giới hạn hai phía không tồn tại (DNE).",
+          "example": { "params": { "b": 1 }, "answer_latex": "\\text{DNE}" }
+        },
+        {
+          "template_id": "CALC_01_V3",
+          "tier": 3,
+          "change_type": "bai_toan_nguoc",
+          "prompt_template_latex": "Tìm hằng số thực $a$ để $\\displaystyle \\lim_{x \\to 0} \\frac{e^{a x} - 1}{x} = [[k]]$.",
+          "params": {
+            "k": { "type": "integer", "min": 2, "max": 9 }
+          },
+          "constraints": [],
+          "answer_template_latex": "a = [[k]]",
+          "answer_template_sympy": "Eq(a, k)",
+          "check_type": "condition",
+          "example": { "params": { "k": 3 }, "answer_latex": "a = 3" }
+        }
+      ]
+    },
+    {
+      "problem_id": "CALC_02",
+      "subject": "calculus",
+      "topic": "limit",
+      "subtopic": "gioi han luong giac, VCB tuong duong",
+      "difficulty": "easy",
+      "prompt_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to 0} \\frac{1 - \\cos x}{x^{2}}$.",
+      "expected_answer_latex": "\\frac{1}{2}",
+      "expected_answer_sympy": "Rational(1, 2)",
+      "check_type": "limit",
+      "sympy_spec": {
+        "expression": "(1 - cos(x))/x**2",
+        "variable": "x",
+        "point": "0"
+      },
+      "solution_steps_latex": [
+        "Khi $x \\to 0$, biểu thức có dạng vô định $\\frac{0}{0}$. Áp dụng công thức hạ bậc $1 - \\cos x = 2\\sin^{2}\\left(\\frac{x}{2}\\right)$.",
+        "Ta có $\\frac{1 - \\cos x}{x^{2}} = \\frac{2\\sin^{2}(x/2)}{x^{2}} = \\frac{1}{2}\\left(\\frac{\\sin(x/2)}{x/2}\\right)^{2}$.",
+        "Vì $\\lim_{t \\to 0}\\frac{\\sin t}{t} = 1$ nên giới hạn bằng $\\frac{1}{2}$."
+      ],
+      "rubric": {
+        "scale": [0, 2],
+        "criteria": [
+          {
+            "criterion_id": "CALC_02_R1",
+            "tier1_question": "Vì sao xuất hiện hệ số 1/2 trong kết quả? Em đã dùng công thức lượng giác hoặc vô cùng bé tương đương nào?",
+            "score_2": "Giải thích đúng bản chất: 1 − cos x = 2sin²(x/2) kết hợp lim (sin t)/t = 1 (hoặc khai triển Taylor cos x = 1 − x²/2 + o(x²), hoặc L'Hôpital 2 lần).",
+            "score_1": "Nêu đúng VCB tương đương 1 − cos x ~ x²/2 nhưng không giải thích được vì sao có chia 2.",
+            "score_0": "Không giải thích được hoặc nhầm 1 − cos x ~ x.",
+            "keywords": ["2sin²(x/2)", "x²/2", "VCB tương đương", "sin t / t → 1", "Taylor"]
+          }
+        ]
+      },
+      "variant_templates": [
+        {
+          "template_id": "CALC_02_V1",
+          "tier": 2,
+          "change_type": "doi_tham_so",
+          "prompt_template_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to 0} \\frac{1 - \\cos([[a]]x)}{x^{2}}$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 6 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "\\frac{[[a]]^{2}}{2}",
+          "answer_template_sympy": "a**2/2",
+          "check_type": "limit",
+          "example": { "params": { "a": 3 }, "answer_latex": "\\frac{9}{2}" }
+        },
+        {
+          "template_id": "CALC_02_V2",
+          "tier": 2,
+          "change_type": "doi_bac_mau",
+          "prompt_template_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to 0} \\frac{1 - \\cos([[a]]x)}{x}$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 6 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "0",
+          "answer_template_sympy": "0",
+          "check_type": "limit",
+          "trap_note": "Mẫu chỉ có bậc 1 còn tử bậc 2 (~ a²x²/2) nên giới hạn bằng 0. Sinh viên học thuộc công thức sẽ trả lời a²/2 (sai).",
+          "example": { "params": { "a": 3 }, "answer_latex": "0" }
+        }
+      ]
+    },
+    {
+      "problem_id": "CALC_03",
+      "subject": "calculus",
+      "topic": "limit",
+      "subtopic": "dang vo dinh 1^vo cung, gioi han so e",
+      "difficulty": "medium",
+      "prompt_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to +\\infty} \\left(1 + \\frac{2}{x}\\right)^{x}$.",
+      "expected_answer_latex": "e^{2}",
+      "expected_answer_sympy": "exp(2)",
+      "check_type": "limit",
+      "sympy_spec": {
+        "expression": "(1 + 2/x)**x",
+        "variable": "x",
+        "point": "oo"
+      },
+      "solution_steps_latex": [
+        "Giới hạn có dạng vô định $1^{\\infty}$. Biến đổi $\\left(1 + \\frac{2}{x}\\right)^{x} = e^{x \\ln\\left(1 + \\frac{2}{x}\\right)}$.",
+        "Khi $x \\to +\\infty$, $\\frac{2}{x} \\to 0$ nên $\\ln\\left(1 + \\frac{2}{x}\\right) \\sim \\frac{2}{x}$, suy ra $x \\ln\\left(1 + \\frac{2}{x}\\right) \\to 2$.",
+        "Do hàm $e^{u}$ liên tục nên giới hạn bằng $e^{2}$."
+      ],
+      "rubric": {
+        "scale": [0, 2],
+        "criteria": [
+          {
+            "criterion_id": "CALC_03_R1",
+            "tier1_question": "Tại sao không thể thay trực tiếp 2/x → 0 rồi kết luận (1 + 0)^x = 1^∞ = 1?",
+            "score_2": "Giải thích rõ 1^∞ là dạng vô định vì cơ số tiến dần về 1 đồng thời số mũ tiến ra +∞; cần mũ hóa qua logarit tự nhiên hoặc đưa về giới hạn cơ bản (1 + 1/t)^t → e.",
+            "score_1": "Nhận biết 1^∞ là dạng vô định nhưng không giải thích được cách khử dạng vô định.",
+            "score_0": "Cho rằng 1^∞ = 1 hoặc không giải thích được.",
+            "keywords": ["1^∞", "vô định", "logarit", "ln(1+t) ~ t", "số e"]
+          }
+        ]
+      },
+      "variant_templates": [
+        {
+          "template_id": "CALC_03_V1",
+          "tier": 2,
+          "change_type": "doi_tham_so",
+          "prompt_template_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to +\\infty} \\left(1 + \\frac{[[a]]}{x}\\right)^{[[b]]x}$.",
+          "params": {
+            "a": { "type": "integer", "min": 1, "max": 5 },
+            "b": { "type": "integer", "min": 1, "max": 4 }
+          },
+          "constraints": [],
+          "answer_template_latex": "e^{[[a]]\\cdot [[b]]}",
+          "answer_template_sympy": "exp(a*b)",
+          "check_type": "limit",
+          "example": { "params": { "a": 3, "b": 2 }, "answer_latex": "e^{6}" }
+        },
+        {
+          "template_id": "CALC_03_V2",
+          "tier": 2,
+          "change_type": "doi_bac",
+          "prompt_template_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to +\\infty} \\left(1 + \\frac{[[a]]}{x^{2}}\\right)^{x}$.",
+          "params": {
+            "a": { "type": "integer", "min": 1, "max": 5 }
+          },
+          "constraints": [],
+          "answer_template_latex": "1",
+          "answer_template_sympy": "1",
+          "check_type": "limit",
+          "trap_note": "Số mũ của e là x·ln(1 + a/x²) ~ a/x → 0 nên giới hạn bằng e^0 = 1. Học thuộc máy móc sẽ trả lời e^a (sai).",
+          "example": { "params": { "a": 2 }, "answer_latex": "1" }
+        }
+      ]
+    },
+    {
+      "problem_id": "CALC_04",
+      "subject": "calculus",
+      "topic": "derivative",
+      "subtopic": "quy tac dao ham tich",
+      "difficulty": "easy",
+      "prompt_latex": "Tính đạo hàm $f'(x)$ của hàm số $f(x) = x^{2}\\ln x$ với $x > 0$.",
+      "expected_answer_latex": "2x\\ln x + x",
+      "display_answer_latex": "f'(x) = 2x\\ln x + x",
+      "expected_answer_sympy": "2*x*log(x) + x",
+      "check_type": "derivative",
+      "sympy_spec": {
+        "function": "x**2*log(x)",
+        "variable": "x",
+        "assumptions": "x > 0"
+      },
+      "solution_steps_latex": [
+        "Áp dụng quy tắc đạo hàm của tích $(uv)' = u'v + uv'$ với $u = x^{2}$ và $v = \\ln x$.",
+        "Tính $u' = 2x$ và $v' = \\frac{1}{x}$ (với $x > 0$).",
+        "Suy ra $f'(x) = 2x\\ln x + x^{2}\\cdot\\frac{1}{x} = 2x\\ln x + x$."
+      ],
+      "rubric": {
+        "scale": [0, 2],
+        "criteria": [
+          {
+            "criterion_id": "CALC_04_R1",
+            "tier1_question": "Em đã dùng quy tắc nào để đạo hàm x²·ln x? Vì sao không được lấy (x²)' nhân với (ln x)'?",
+            "score_2": "Nêu đúng quy tắc đạo hàm tích (uv)' = u'v + uv' và giải thích đây là tích của hai hàm phụ thuộc x nên đạo hàm tích khác tích hai đạo hàm.",
+            "score_1": "Nêu đúng công thức (uv)' = u'v + uv' nhưng không giải thích thêm.",
+            "score_0": "Không nêu được quy tắc hoặc nhầm (uv)' = u'v'.",
+            "keywords": ["quy tắc tích", "u'v + uv'", "đạo hàm ln x = 1/x"]
+          }
+        ]
+      },
+      "variant_templates": [
+        {
+          "template_id": "CALC_04_V1",
+          "tier": 2,
+          "change_type": "doi_tham_so",
+          "prompt_template_latex": "Tính đạo hàm $f'(x)$ của hàm số $f(x) = x^{[[n]]}\\ln x$ với $x > 0$.",
+          "params": {
+            "n": { "type": "integer", "min": 3, "max": 6 }
+          },
+          "constraints": [],
+          "answer_template_latex": "[[n]]x^{[[n]]-1}\\ln x + x^{[[n]]-1}",
+          "answer_template_sympy": "n*x**(n-1)*log(x) + x**(n-1)",
+          "check_type": "derivative",
+          "example": { "params": { "n": 3 }, "answer_latex": "3x^{2}\\ln x + x^{2}" }
+        },
+        {
+          "template_id": "CALC_04_V2",
+          "tier": 2,
+          "change_type": "tinh_gia_tri_dao_ham",
+          "prompt_template_latex": "Cho hàm số $f(x) = x^{[[n]]}\\ln x$ ($x > 0$). Tính giá trị $f'(e)$.",
+          "params": {
+            "n": { "type": "integer", "min": 2, "max": 5 }
+          },
+          "constraints": [],
+          "answer_template_latex": "([[n]]+1)e^{[[n]]-1}",
+          "answer_template_sympy": "(n+1)*exp(n-1)",
+          "check_type": "value",
+          "example": { "params": { "n": 2 }, "answer_latex": "3e" }
+        }
+      ]
+    },
+    {
+      "problem_id": "CALC_05",
+      "subject": "calculus",
+      "topic": "derivative",
+      "subtopic": "dao ham ham hop (chain rule)",
+      "difficulty": "easy",
+      "prompt_latex": "Tính đạo hàm $f'(x)$ của hàm số $f(x) = e^{\\sin x}$.",
+      "expected_answer_latex": "\\cos x \\, e^{\\sin x}",
+      "display_answer_latex": "f'(x) = \\cos x \\, e^{\\sin x}",
+      "expected_answer_sympy": "cos(x)*exp(sin(x))",
+      "check_type": "derivative",
+      "sympy_spec": {
+        "function": "exp(sin(x))",
+        "variable": "x"
+      },
+      "solution_steps_latex": [
+        "Xem $f(x) = e^{u(x)}$ với hàm trung gian $u(x) = \\sin x$.",
+        "Áp dụng quy tắc đạo hàm hàm hợp: $f'(x) = (e^{u})'_{u} \\cdot u'(x) = e^{u} \\cdot \\cos x$.",
+        "Thay $u = \\sin x$ được $f'(x) = \\cos x\\, e^{\\sin x}$."
+      ],
+      "rubric": {
+        "scale": [0, 2],
+        "criteria": [
+          {
+            "criterion_id": "CALC_05_R1",
+            "tier1_question": "Thừa số cos x đứng trước e^(sin x) trong kết quả xuất hiện từ đâu?",
+            "score_2": "Giải thích đúng cos x là đạo hàm của hàm bên trong u(x) = sin x khi áp dụng quy tắc đạo hàm hàm hợp (e^u)' = u'·e^u.",
+            "score_1": "Nói do công thức đạo hàm hàm hợp nhưng không chỉ rõ đâu là hàm trong, đâu là hàm ngoài.",
+            "score_0": "Không giải thích được.",
+            "keywords": ["hàm hợp", "hàm trong", "hàm ngoài", "chain rule", "u = sin x"]
+          }
+        ]
+      },
+      "variant_templates": [
+        {
+          "template_id": "CALC_05_V1",
+          "tier": 2,
+          "change_type": "doi_tham_so",
+          "prompt_template_latex": "Tính đạo hàm $f'(x)$ của hàm số $f(x) = e^{\\sin([[a]]x)}$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 6 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "[[a]]\\cos([[a]]x)\\, e^{\\sin([[a]]x)}",
+          "answer_template_sympy": "a*cos(a*x)*exp(sin(a*x))",
+          "check_type": "derivative",
+          "example": { "params": { "a": 2 }, "answer_latex": "2\\cos(2x)\\, e^{\\sin(2x)}" }
+        },
+        {
+          "template_id": "CALC_05_V2",
+          "tier": 2,
+          "change_type": "dao_thu_tu_ham_hop",
+          "prompt_template_latex": "Tính đạo hàm $g'(x)$ của hàm số $g(x) = \\sin\\left(e^{[[a]]x}\\right)$.",
+          "params": {
+            "a": { "type": "integer", "min": 1, "max": 5 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "[[a]]e^{[[a]]x}\\cos\\left(e^{[[a]]x}\\right)",
+          "answer_template_sympy": "a*exp(a*x)*cos(exp(a*x))",
+          "check_type": "derivative",
+          "trap_note": "Đảo ngược vai trò hàm ngoài (sin) và hàm trong (e^(ax)) so với bài gốc.",
+          "example": { "params": { "a": 1 }, "answer_latex": "e^{x}\\cos\\left(e^{x}\\right)" }
+        }
+      ]
+    },
+    {
+      "problem_id": "CALC_06",
+      "subject": "calculus",
+      "topic": "integral",
+      "subtopic": "tich phan bat dinh, tich phan tung phan",
+      "difficulty": "medium",
+      "prompt_latex": "Tính tích phân bất định $\\displaystyle \\int x e^{x}\\,dx$.",
+      "expected_answer_latex": "(x - 1)e^{x} + C",
+      "expected_answer_sympy": "(x - 1)*exp(x)",
+      "check_type": "antiderivative",
+      "sympy_spec": {
+        "integrand": "x*exp(x)",
+        "variable": "x",
+        "note": "Chấm đúng nếu diff(student_expr, x) - integrand rút gọn bằng 0 (không phụ thuộc hằng số C)."
+      },
+      "solution_steps_latex": [
+        "Áp dụng công thức tích phân từng phần $\\int u\\,dv = uv - \\int v\\,du$ với $u = x$, $dv = e^{x}\\,dx$.",
+        "Ta có $du = dx$ và chọn $v = e^{x}$.",
+        "Suy ra $\\int x e^{x}\\,dx = x e^{x} - \\int e^{x}\\,dx = x e^{x} - e^{x} + C = (x - 1)e^{x} + C$."
+      ],
+      "rubric": {
+        "scale": [0, 2],
+        "criteria": [
+          {
+            "criterion_id": "CALC_06_R1",
+            "tier1_question": "Vì sao em chọn u = x và dv = e^x dx mà không chọn ngược lại? Làm thế nào để thử lại đáp án?",
+            "score_2": "Giải thích đúng cả hai ý: chọn u = x để khi vi phân bậc đa thức giảm về hằng số (chọn ngược lại ra ∫(x²/2)e^x dx phức tạp hơn); thử lại bằng cách lấy đạo hàm kết quả phải ra đúng x·e^x.",
+            "score_1": "Giải thích đúng một trong hai ý (lý do chọn u, dv hoặc cách đạo hàm kiểm tra lại).",
+            "score_0": "Không giải thích được.",
+            "keywords": ["từng phần", "uv - ∫v du", "u = x", "giảm bậc", "đạo hàm lại", "hằng số C"]
+          }
+        ]
+      },
+      "variant_templates": [
+        {
+          "template_id": "CALC_06_V1",
+          "tier": 2,
+          "change_type": "doi_tham_so",
+          "prompt_template_latex": "Tính tích phân bất định $\\displaystyle \\int x e^{[[a]]x}\\,dx$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 5 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "\\frac{([[a]]x - 1)e^{[[a]]x}}{[[a]]^{2}} + C",
+          "answer_template_sympy": "(a*x - 1)*exp(a*x)/a**2",
+          "check_type": "antiderivative",
+          "example": { "params": { "a": 2 }, "answer_latex": "\\frac{(2x - 1)e^{2x}}{4} + C" }
+        },
+        {
+          "template_id": "CALC_06_V2",
+          "tier": 2,
+          "change_type": "tang_bac",
+          "prompt_template_latex": "Tính tích phân bất định $\\displaystyle \\int x^{2} e^{[[a]]x}\\,dx$.",
+          "params": {
+            "a": { "type": "integer", "min": 1, "max": 4 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "e^{[[a]]x}\\left(\\frac{x^{2}}{[[a]]} - \\frac{2x}{[[a]]^{2}} + \\frac{2}{[[a]]^{3}}\\right) + C",
+          "answer_template_sympy": "exp(a*x)*(x**2/a - 2*x/a**2 + 2/a**3)",
+          "check_type": "antiderivative",
+          "trap_note": "Cần tích phân từng phần liên tiếp 2 lần và chú ý dấu trừ ở lần thứ hai.",
+          "example": { "params": { "a": 1 }, "answer_latex": "(x^{2} - 2x + 2)e^{x} + C" }
+        }
+      ]
+    },
+    {
+      "problem_id": "CALC_07",
+      "subject": "calculus",
+      "topic": "integral",
+      "subtopic": "tich phan xac dinh, phuong phap doi bien",
+      "difficulty": "easy",
+      "prompt_latex": "Tính tích phân xác định $\\displaystyle \\int_{0}^{1} \\frac{x}{x^{2} + 1}\\,dx$.",
+      "expected_answer_latex": "\\frac{1}{2}\\ln 2",
+      "expected_answer_sympy": "log(2)/2",
+      "check_type": "definite_integral",
+      "sympy_spec": {
+        "integrand": "x/(x**2 + 1)",
+        "variable": "x",
+        "lower": "0",
+        "upper": "1"
+      },
+      "solution_steps_latex": [
+        "Đặt $t = x^{2} + 1 \\Rightarrow dt = 2x\\,dx \\Rightarrow x\\,dx = \\frac{1}{2}dt$. Đổi cận: $x = 0 \\Rightarrow t = 1$; $x = 1 \\Rightarrow t = 2$.",
+        "Tích phân trở thành $\\frac{1}{2}\\int_{1}^{2} \\frac{dt}{t}$.",
+        "Tính được $\\frac{1}{2}\\left[\\ln|t|\\right]_{1}^{2} = \\frac{1}{2}(\\ln 2 - \\ln 1) = \\frac{1}{2}\\ln 2$."
+      ],
+      "rubric": {
+        "scale": [0, 2],
+        "criteria": [
+          {
+            "criterion_id": "CALC_07_R1",
+            "tier1_question": "Khi đặt t = x² + 1, cận tích phân đổi thế nào và hệ số 1/2 xuất hiện từ bước nào?",
+            "score_2": "Nêu đúng cả hai ý: cận đổi từ [0, 1] sang [1, 2] theo t = x² + 1; vi phân dt = 2x dx nên x dx = (1/2)dt sinh ra hệ số 1/2.",
+            "score_1": "Trả lời đúng một trong hai ý (đổi cận hoặc vi phân dt = 2x dx).",
+            "score_0": "Không giải thích được hoặc quên đổi cận khi tính theo t.",
+            "keywords": ["đổi biến", "dt = 2x dx", "đổi cận", "1/2", "ln 2"]
+          }
+        ]
+      },
+      "variant_templates": [
+        {
+          "template_id": "CALC_07_V1",
+          "tier": 2,
+          "change_type": "doi_can",
+          "prompt_template_latex": "Tính tích phân $\\displaystyle \\int_{0}^{[[a]]} \\frac{x}{x^{2} + 1}\\,dx$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 5 }
+          },
+          "constraints": ["Gt(a, 0)"],
+          "answer_template_latex": "\\frac{1}{2}\\ln\\left([[a]]^{2} + 1\\right)",
+          "answer_template_sympy": "log(a**2 + 1)/2",
+          "check_type": "definite_integral",
+          "example": { "params": { "a": 2 }, "answer_latex": "\\frac{1}{2}\\ln 5" }
+        },
+        {
+          "template_id": "CALC_07_V2",
+          "tier": 2,
+          "change_type": "doi_tham_so",
+          "prompt_template_latex": "Tính tích phân $\\displaystyle \\int_{0}^{1} \\frac{x}{x^{2} + [[b]]}\\,dx$.",
+          "params": {
+            "b": { "type": "integer", "min": 2, "max": 9 }
+          },
+          "constraints": ["Gt(b, 0)"],
+          "answer_template_latex": "\\frac{1}{2}\\ln\\left(\\frac{[[b]] + 1}{[[b]]}\\right)",
+          "answer_template_sympy": "log((b + 1)/b)/2",
+          "check_type": "definite_integral",
+          "example": { "params": { "b": 3 }, "answer_latex": "\\frac{1}{2}\\ln\\left(\\frac{4}{3}\\right)" }
+        }
+      ]
+    },
+    {
+      "problem_id": "CALC_08",
+      "subject": "calculus",
+      "topic": "integral",
+      "subtopic": "tich phan suy rong",
+      "difficulty": "medium",
+      "prompt_latex": "Tính tích phân suy rộng $\\displaystyle \\int_{1}^{+\\infty} \\frac{dx}{x^{2}}$.",
+      "expected_answer_latex": "1",
+      "expected_answer_sympy": "1",
+      "check_type": "definite_integral",
+      "sympy_spec": {
+        "integrand": "1/x**2",
+        "variable": "x",
+        "lower": "1",
+        "upper": "oo"
+      },
+      "solution_steps_latex": [
+        "Theo định nghĩa tích phân suy rộng loại 1: $\\int_{1}^{+\\infty} \\frac{dx}{x^{2}} = \\lim_{b \\to +\\infty} \\int_{1}^{b} \\frac{dx}{x^{2}}$.",
+        "Tính tích phân xác định: $\\int_{1}^{b} x^{-2}\\,dx = \\left[-\\frac{1}{x}\\right]_{1}^{b} = 1 - \\frac{1}{b}$.",
+        "Lấy giới hạn $\\lim_{b \\to +\\infty} \\left(1 - \\frac{1}{b}\\right) = 1$. Vậy tích phân hội tụ và có giá trị bằng $1$."
+      ],
+      "rubric": {
+        "scale": [0, 2],
+        "criteria": [
+          {
+            "criterion_id": "CALC_08_R1",
+            "tier1_question": "Tích phân suy rộng ∫ từ 1 đến +∞ của dx/x^p hội tụ khi nào? Em xử lý cận +∞ như thế nào?",
+            "score_2": "Nêu đúng điều kiện hội tụ p > 1 (phân kỳ khi p ≤ 1; bài này p = 2 > 1) và bản chất phải lấy giới hạn tích phân trên [1, b] khi b → +∞.",
+            "score_1": "Chỉ nhớ điều kiện p > 1 hoặc chỉ nêu được bước lấy giới hạn b → +∞.",
+            "score_0": "Không nêu được điều kiện và không hiểu bản chất giới hạn của tích phân suy rộng.",
+            "keywords": ["giới hạn b → +∞", "hội tụ", "phân kỳ", "p > 1", "p ≤ 1"]
+          }
+        ]
+      },
+      "variant_templates": [
+        {
+          "template_id": "CALC_08_V1",
+          "tier": 2,
+          "change_type": "doi_tham_so",
+          "prompt_template_latex": "Tính tích phân suy rộng $\\displaystyle \\int_{1}^{+\\infty} \\frac{dx}{x^{[[p]]}}$.",
+          "params": {
+            "p": { "type": "integer", "min": 3, "max": 6 }
+          },
+          "constraints": ["Gt(p, 1)"],
+          "answer_template_latex": "\\frac{1}{[[p]] - 1}",
+          "answer_template_sympy": "1/(p - 1)",
+          "check_type": "definite_integral",
+          "example": { "params": { "p": 3 }, "answer_latex": "\\frac{1}{2}" }
+        },
+        {
+          "template_id": "CALC_08_V2",
+          "tier": 2,
+          "change_type": "chuyen_sang_phan_ky",
+          "prompt_template_latex": "Tính tích phân suy rộng $\\displaystyle \\int_{[[a]]}^{+\\infty} \\frac{dx}{x}$ (nếu phân kỳ ra dương vô cùng, ghi $+\\infty$).",
+          "params": {
+            "a": { "type": "integer", "min": 1, "max": 5 }
+          },
+          "constraints": ["Gt(a, 0)"],
+          "answer_template_latex": "+\\infty",
+          "display_answer_latex": "+\\infty \\text{ (phân kỳ)}",
+          "answer_template_sympy": "oo",
+          "check_type": "definite_integral",
+          "trap_note": "Với p = 1, nguyên hàm là ln x → +∞ khi x → +∞ nên tích phân phân kỳ. Ai áp máy móc 1/(p−1) sẽ gặp phép chia cho 0.",
+          "example": { "params": { "a": 1 }, "answer_latex": "+\\infty" }
+        },
+        {
+          "template_id": "CALC_08_V3",
+          "tier": 3,
+          "change_type": "doi_loai_suy_rong",
+          "prompt_template_latex": "Tính tích phân suy rộng tại cận $0$: $\\displaystyle \\int_{0}^{[[a]]} \\frac{dx}{\\sqrt{x}}$.",
+          "params": {
+            "a": { "type": "integer", "min": 1, "max": 6 }
+          },
+          "constraints": ["Gt(a, 0)"],
+          "answer_template_latex": "2\\sqrt{[[a]]}",
+          "answer_template_sympy": "2*sqrt(a)",
+          "check_type": "definite_integral",
+          "trap_note": "Suy rộng loại 2 tại x = 0: ∫₀ᵃ dx/x^p hội tụ khi p < 1 (ngược chiều với cận +∞). Ở đây p = 1/2 < 1 nên hội tụ và bằng 2√a.",
+          "example": { "params": { "a": 1 }, "answer_latex": "2" }
+        }
+      ]
+    }
+  ]
+}
