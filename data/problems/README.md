@@ -6,9 +6,9 @@ Thư mục bàn giao: `data/problems/` (nhánh `feat/goi-1-problems`).
 
 | File | Nội dung |
 |---|---|
-| `problems_calculus.json` | 8 đề Giải tích 1 (`CALC_01` – `CALC_08`): giới hạn (dạng $0/0$, lượng giác, $1^\infty$), đạo hàm (tích, hàm hợp), tích phân (từng phần, đổi biến, suy rộng) |
-| `problems_algebra.json` | 8 đề Đại số (`ALG_01` – `ALG_08`): định thức cấp 3, ma trận nghịch đảo, hạng ma trận, hệ phương trình tuyến tính (Cramer/Kronecker–Capelli, khử Gauss), không gian vectơ (độc lập tuyến tính, cơ sở không gian nghiệm, tọa độ theo cơ sở) |
-| `edge_cases.json` | 36 ca cố tình sai & ca biên cho Gói 2 (`test_sympy_judge.py`) và Gói 4 (`sanitizer.py`, `engine.py`) |
+| `problems_calculus.json` | 8 đề Giải tích 1 (`CALC_01` – `CALC_08`), **100% đủ biến thể Tầng 2 & Tầng 3**: giới hạn (dạng $0/0$, lượng giác, $1^\infty$), đạo hàm (tích, hàm hợp), tích phân (từng phần, đổi biến, suy rộng) |
+| `problems_algebra.json` | 8 đề Đại số (`ALG_01` – `ALG_08`), **100% đủ biến thể Tầng 2 & Tầng 3**: định thức cấp 3, ma trận nghịch đảo, hạng ma trận, hệ phương trình tuyến tính (Cramer/Kronecker–Capelli, khử Gauss), không gian vectơ (độc lập tuyến tính, cơ sở không gian nghiệm, tọa độ theo cơ sở) |
+| `edge_cases.json` | 39 ca cố tình sai & ca biên cho Gói 2 (`test_sympy_judge.py`) và Gói 4 (`sanitizer.py`, `engine.py`), bao gồm 4 ca `prompt_injection` (tiếng Anh & tiếng Việt) |
 
 ## Cách đọc dữ liệu (Python – dành cho Gói 2, 3, 4)
 
@@ -44,7 +44,9 @@ Tất cả các trường bắt buộc theo đặc tả Gói 1 đều đầy đ�
   - `"nullspace_basis"`: kiểm tra đúng số chiều, hệ độc lập tuyến tính và thỏa `A * v = 0` (chấp nhận mọi cơ sở tương đương).
 - `solution_steps_latex`: Các bước giải mẫu phục vụ Tầng 1 và đối chiếu OCR (Gói 3).
 - `rubric`: Thang điểm `[0, 2]`, gồm `tier1_question`, mô tả mức `score_2`, `score_1`, `score_0` và danh sách `keywords`.
-- `variant_templates`: Mẫu biến thể Tầng 2 & Tầng 3:
+- `variant_templates`: Mẫu biến thể đầy đủ cả **Tầng 2 (`tier: 2`)** và **Tầng 3 (`tier: 3`)** cho toàn bộ 16/16 đề:
   - Placeholder tham số viết dạng `[[a]]` để không xung đột với dấu `{}` của LaTeX.
+  - Mọi hệ số nhân trực tiếp với biến (`[[a]]x`, `[[k]]x_4`...) đều có `min >= 2` (tránh sinh chuỗi `1x`); các tham số thay vào biểu thức cộng/trừ đều nguyên dương (tránh dính dấu `--5`).
+  - **Lưu ý bắt buộc cho Gói 2 (`variant_gen.py`)**: Khi sinh một đề biến thể cụ thể từ bộ `params`, chỉ thay trực tiếp `[[param]]` vào `prompt_template_latex` để hiển thị câu hỏi; còn **đáp án chuẩn (`expected_latex`) của câu biến thể phải được tính rút gọn và render từ `answer_template_sympy` qua SymPy** (ví dụ `sympy.latex(expr.subs(sampled_params))`), không thay chuỗi thô vào `answer_template_latex` (trường `answer_template_latex` dùng để đọc hiểu công thức tổng quát).
   - `params` + `constraints` (viết bằng `Ne`, `Gt`, `Eq` của SymPy) được thiết kế để tỉ lệ mẫu ngẫu nhiên hợp lệ đạt **> 92%** (vượt mục tiêu ≥ 80% của Gói 2).
   - Bám sát kịch bản Demo Chung kết: **Phụ lục A** (`ALG_04`) và **Phụ lục B** (`CALC_01`).

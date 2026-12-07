@@ -3,8 +3,8 @@
   "subject": "calculus",
   "package": "Goi 1 - Ngan hang de Toan",
   "team": "HKT",
-  "last_updated": "2026-12-05",
-  "notes": "Placeholder tham so trong template viet dang [[ten]]. Truong expected_answer_latex va answer_template_latex chi chua bieu thuc LaTeX thuan tuy de parse_latex_safe (Goi 2) doc truc tiep. Bieu thuc *_sympy viet theo cu phap SymPy. DNE = gioi han khong ton tai; oo = +vo cung.",
+  "last_updated": "2026-12-08",
+  "notes": "Placeholder tham so trong template viet dang [[ten]] (he so nhan bien x deu co min >= 2 de tranh sinh chuoi '1x'). Luu y cho Goi 2 (variant_gen.py): thay [[ten]] vao prompt_template_latex de hien thi de, con dap an chuan cua bien the PHAI duoc tinh/rut gon va render tu answer_template_sympy qua SymPy (sympy.latex) thay vi thay chuoi tho vao answer_template_latex. DNE = gioi han khong ton tai; oo = +vo cung.",
   "problems": [
     {
       "problem_id": "CALC_01",
@@ -148,6 +148,21 @@
           "check_type": "limit",
           "trap_note": "Mẫu chỉ có bậc 1 còn tử bậc 2 (~ a²x²/2) nên giới hạn bằng 0. Sinh viên học thuộc công thức sẽ trả lời a²/2 (sai).",
           "example": { "params": { "a": 3 }, "answer_latex": "0" }
+        },
+        {
+          "template_id": "CALC_02_V3",
+          "tier": 3,
+          "change_type": "bai_toan_nguoc",
+          "prompt_template_latex": "Tìm hằng số thực $k \\neq 0$ để $\\displaystyle \\lim_{x \\to 0} \\frac{1 - \\cos([[a]]x)}{k x^{2}} = \\frac{1}{2}$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 6 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "k = [[a]]^{2}",
+          "answer_template_sympy": "Eq(k, a**2)",
+          "check_type": "condition",
+          "trap_note": "Vì 1 - cos(ax) ~ a²x²/2 nên giới hạn bằng a²/(2k) = 1/2 ⇔ k = a². Sinh viên quên bình phương hệ số góc sẽ trả lời k = a (sai).",
+          "example": { "params": { "a": 3 }, "answer_latex": "k = 9" }
         }
       ]
     },
@@ -192,7 +207,7 @@
           "prompt_template_latex": "Tính giới hạn $\\displaystyle \\lim_{x \\to +\\infty} \\left(1 + \\frac{[[a]]}{x}\\right)^{[[b]]x}$.",
           "params": {
             "a": { "type": "integer", "min": 1, "max": 5 },
-            "b": { "type": "integer", "min": 1, "max": 4 }
+            "b": { "type": "integer", "min": 2, "max": 5 }
           },
           "constraints": [],
           "answer_template_latex": "e^{[[a]]\\cdot [[b]]}",
@@ -214,6 +229,22 @@
           "check_type": "limit",
           "trap_note": "Số mũ của e là x·ln(1 + a/x²) ~ a/x → 0 nên giới hạn bằng e^0 = 1. Học thuộc máy móc sẽ trả lời e^a (sai).",
           "example": { "params": { "a": 2 }, "answer_latex": "1" }
+        },
+        {
+          "template_id": "CALC_03_V3",
+          "tier": 3,
+          "change_type": "bai_toan_nguoc",
+          "prompt_template_latex": "Tìm hằng số thực $k$ để $\\displaystyle \\lim_{x \\to +\\infty} \\left(\\frac{x + k}{x - [[a]]}\\right)^{x} = e^{[[m]]}$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 4 },
+            "m": { "type": "integer", "min": 5, "max": 9 }
+          },
+          "constraints": [],
+          "answer_template_latex": "k = [[m]] - [[a]]",
+          "answer_template_sympy": "Eq(k, m - a)",
+          "check_type": "condition",
+          "trap_note": "Tách (x + k)/(x - a) = 1 + (k + a)/(x - a), giới hạn bằng e^(k + a) = e^m ⇔ k = m - a. Sinh viên quên dấu trừ dưới mẫu sẽ nhầm thành e^(k - a) và ra k = m + a (sai).",
+          "example": { "params": { "a": 2, "m": 6 }, "answer_latex": "k = 4" }
         }
       ]
     },
@@ -279,6 +310,21 @@
           "answer_template_sympy": "(n+1)*exp(n-1)",
           "check_type": "value",
           "example": { "params": { "n": 2 }, "answer_latex": "3e" }
+        },
+        {
+          "template_id": "CALC_04_V3",
+          "tier": 3,
+          "change_type": "tiep_tuyen_ngang_bai_toan_nguoc",
+          "prompt_template_latex": "Tìm hằng số thực $k$ để đồ thị hàm số $f(x) = x^{2}\\ln x - k x$ ($x > 0$) có tiếp tuyến song song với trục hoành tại điểm có hoành độ $x = e^{[[a]]}$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 5 }
+          },
+          "constraints": [],
+          "answer_template_latex": "k = (2\\cdot [[a]] + 1)e^{[[a]]}",
+          "answer_template_sympy": "Eq(k, (2*a + 1)*exp(a))",
+          "check_type": "condition",
+          "trap_note": "f'(x) = 2x ln x + x - k. Tiếp tuyến song song trục hoành tại x = e^a ⇔ f'(e^a) = 0 ⇔ k = (2a + 1)e^a. Ai quên số hạng '+ x' trong đạo hàm tích sẽ ra k = 2a·e^a (sai).",
+          "example": { "params": { "a": 2 }, "answer_latex": "k = 5e^{2}" }
         }
       ]
     },
@@ -336,14 +382,30 @@
           "change_type": "dao_thu_tu_ham_hop",
           "prompt_template_latex": "Tính đạo hàm $g'(x)$ của hàm số $g(x) = \\sin\\left(e^{[[a]]x}\\right)$.",
           "params": {
-            "a": { "type": "integer", "min": 1, "max": 5 }
+            "a": { "type": "integer", "min": 2, "max": 6 }
           },
           "constraints": ["Ne(a, 0)"],
           "answer_template_latex": "[[a]]e^{[[a]]x}\\cos\\left(e^{[[a]]x}\\right)",
           "answer_template_sympy": "a*exp(a*x)*cos(exp(a*x))",
           "check_type": "derivative",
           "trap_note": "Đảo ngược vai trò hàm ngoài (sin) và hàm trong (e^(ax)) so với bài gốc.",
-          "example": { "params": { "a": 1 }, "answer_latex": "e^{x}\\cos\\left(e^{x}\\right)" }
+          "example": { "params": { "a": 2 }, "answer_latex": "2e^{2x}\\cos\\left(e^{2x}\\right)" }
+        },
+        {
+          "template_id": "CALC_05_V3",
+          "tier": 3,
+          "change_type": "bai_toan_nguoc_tai_diem",
+          "prompt_template_latex": "Cho hàm số $f(x) = e^{k\\sin([[a]]x)}$. Tìm hằng số thực $k$ biết $f'(0) = [[b]]$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 5 },
+            "b": { "type": "integer", "min": 2, "max": 9 }
+          },
+          "constraints": ["Ne(a, 0)"],
+          "answer_template_latex": "k = \\frac{[[b]]}{[[a]]}",
+          "answer_template_sympy": "Eq(k, Rational(b, a))",
+          "check_type": "condition",
+          "trap_note": "Theo đạo hàm hàm hợp hai lớp: f'(x) = k·a·cos(ax)·e^(k sin(ax)) ⇒ f'(0) = a·k = b ⇔ k = b/a. Quên đạo hàm lớp trong sin(ax) sẽ ra k = b (sai).",
+          "example": { "params": { "a": 2, "b": 6 }, "answer_latex": "k = 3" }
         }
       ]
     },
@@ -401,14 +463,29 @@
           "change_type": "tang_bac",
           "prompt_template_latex": "Tính tích phân bất định $\\displaystyle \\int x^{2} e^{[[a]]x}\\,dx$.",
           "params": {
-            "a": { "type": "integer", "min": 1, "max": 4 }
+            "a": { "type": "integer", "min": 2, "max": 5 }
           },
           "constraints": ["Ne(a, 0)"],
           "answer_template_latex": "e^{[[a]]x}\\left(\\frac{x^{2}}{[[a]]} - \\frac{2x}{[[a]]^{2}} + \\frac{2}{[[a]]^{3}}\\right) + C",
           "answer_template_sympy": "exp(a*x)*(x**2/a - 2*x/a**2 + 2/a**3)",
           "check_type": "antiderivative",
           "trap_note": "Cần tích phân từng phần liên tiếp 2 lần và chú ý dấu trừ ở lần thứ hai.",
-          "example": { "params": { "a": 1 }, "answer_latex": "(x^{2} - 2x + 2)e^{x} + C" }
+          "example": { "params": { "a": 2 }, "answer_latex": "e^{2x}\\left(\\frac{x^{2}}{2} - \\frac{x}{2} + \\frac{1}{4}\\right) + C" }
+        },
+        {
+          "template_id": "CALC_06_V3",
+          "tier": 3,
+          "change_type": "nguyen_ham_co_dieu_kien_dau",
+          "prompt_template_latex": "Cho $F(x)$ là một nguyên hàm của hàm số $f(x) = x e^{x}$ thỏa mãn $F(0) = [[k]]$. Tính giá trị $F(1)$.",
+          "params": {
+            "k": { "type": "integer", "min": 2, "max": 9 }
+          },
+          "constraints": [],
+          "answer_template_latex": "[[k]] + 1",
+          "answer_template_sympy": "k + 1",
+          "check_type": "value",
+          "trap_note": "F(x) = (x - 1)e^x + C ⇒ F(0) = -1 + C = k ⇒ C = k + 1 ⇒ F(1) = 0 + C = k + 1. Sinh viên ngộ nhận C = F(0) = k sẽ trả lời F(1) = k (sai).",
+          "example": { "params": { "k": 3 }, "answer_latex": "4" }
         }
       ]
     },
@@ -474,6 +551,21 @@
           "answer_template_sympy": "log((b + 1)/b)/2",
           "check_type": "definite_integral",
           "example": { "params": { "b": 3 }, "answer_latex": "\\frac{1}{2}\\ln\\left(\\frac{4}{3}\\right)" }
+        },
+        {
+          "template_id": "CALC_07_V3",
+          "tier": 3,
+          "change_type": "tim_can_tich_phan",
+          "prompt_template_latex": "Tìm số thực dương $a > 0$ sao cho $\\displaystyle \\int_{0}^{a} \\frac{x}{x^{2} + 1}\\,dx = \\ln([[k]])$.",
+          "params": {
+            "k": { "type": "integer", "min": 2, "max": 6 }
+          },
+          "constraints": ["Gt(k, 1)"],
+          "answer_template_latex": "a = \\sqrt{[[k]]^{2} - 1}",
+          "answer_template_sympy": "Eq(a, sqrt(k**2 - 1))",
+          "check_type": "condition",
+          "trap_note": "(1/2)ln(a² + 1) = ln(k) ⇔ ln(a² + 1) = ln(k²) ⇔ a = √(k² - 1) (do a > 0). Sinh viên quên hệ số 1/2 khi đổi biến sẽ giải ra a = √(k - 1) (sai).",
+          "example": { "params": { "k": 2 }, "answer_latex": "a = \\sqrt{3}" }
         }
       ]
     },
