@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {
+      "step_no": 1,
+      "text": "đặt ẩn phụ",
+      "latex": "y = a^2 + \\frac{1}{2}",
+      "confidence": 0.96
+    },
+    {
+      "step_no": 2,
+      "text": "Suy ra",
+      "latex": "y' = 2 a",
+      "confidence": 0.95
+    }
+  ],
+  "final_answer_latex": "2a",
+  "needs_manual_confirm": false,
+  "sympy_unparseable": false,
+  "error_flags": []
+}
