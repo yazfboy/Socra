@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "step_no": 1,
+      "text": "",
+      "latex": "\\int_0^1 b\\,db = \\frac{b^2}{2}|_0^1",
+      "confidence": 0.92
+    }
+  ],
+  "final_answer_latex": "\\frac{1}{2}",
+  "needs_manual_confirm": false,
+  "sympy_unparseable": false,
+  "error_flags": []
+}

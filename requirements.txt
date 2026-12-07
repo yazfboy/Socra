@@ -1,0 +1,8 @@
+opencv-python-headless
+numpy
+Pillow
+python-dotenv
+google-genai
+httpx
+pydantic
+pytest
