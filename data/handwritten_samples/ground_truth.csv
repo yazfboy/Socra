@@ -1,0 +1,9 @@
+filename,subject,expected_final_latex,expected_steps_latex,expect_blurry,notes
+calc_01_binh_01.jpg,calculus,1,\lim_{x \to 0} \frac{e^x - 1}{x} = \lim_{x \to 0} \frac{e^x}{1}||1,false,L'Hopital limit from Proposal Appendix B
+calc_02_binh_01.jpg,calculus,2x\cos(x^2),2x\cos(x^2),false,Chain rule derivative (tilted 4.5 deg to test deskew)
+calc_03_binh_01.jpg,calculus,\frac{1}{3},\frac{x^3}{3}||\frac{1}{3},false,Definite integral polynomial
+calc_04_binh_01.jpg,calculus,3,\lim_{x \to 0} \frac{\sin(3x)}{x}||3,false,Trigonometric standard limit
+alg_01_binh_01.jpg,algebra,10,3 \cdot 4 - 2 \cdot 1||10,false,2x2 matrix determinant
+alg_02_binh_01.jpg,algebra,\begin{pmatrix} 4 & 6 \\ 1 & 3 \end{pmatrix},\begin{pmatrix} 4 & 6 \\ 1 & 3 \end{pmatrix},false,2x2 matrix multiplication
+alg_03_binh_01.jpg,algebra,"x = 1, y = 2","3x = 3||x = 1, y = 2",false,2-variable linear system (tilted -3.5 deg)
+calc_05_binh_blur_01.jpg,calculus,,,true,Intentionally blurred sample to verify BLURRY_IMAGE flag

@@ -1,7 +1,0 @@
-image,problem_id,split,row_type,step_no,text,latex
-img_01.jpg,PROB_A,dev,step,1,,"a = 1"
-img_01.jpg,PROB_A,dev,step,1,,"a = 2"
-img_01.jpg,PROB_A,test,step,3,,"a = 3"
-img_01.jpg,PROB_A,dev,final,,,1
-img_01.jpg,PROB_A,dev,final,,,2
-missing_img.jpg,PROB_B,invalid_split,bad_type,1,,"b = 1"

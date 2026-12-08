@@ -1,244 +1,407 @@
-"""Tiền xử lý ảnh bài giải viết tay trước khi gửi tới Vision LLM."""
+"""Image preprocessing for handwritten math solutions (Calculus 1 & Linear Algebra).
+
+Handles:
+- Safe Unicode path loading on Windows/Linux
+- EXIF auto-orientation
+- Blur detection (Laplacian variance + Tenengrad gradient energy)
+- Low-contrast / blank / dark page detection
+- Gentle deskewing (auto-straightening slightly rotated pages)
+- Uneven lighting correction + CLAHE contrast enhancement for Vision LLMs
+"""
 
 from __future__ import annotations
 
-import argparse
 import base64
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional, Tuple
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
-BLUR_THRESHOLD: float = 147.0
-BLUR_LONG_SIDE: int = 1024
-MAX_DESKEW_ANGLE: float = 15.0
+
+# Default quality thresholds (tuned on normalized ~1200px wide page photos)
+DEFAULT_BLUR_LAPLACIAN_THRESHOLD = 45.0
+DEFAULT_BLUR_TENENGRAD_THRESHOLD = 18.0
+DEFAULT_MIN_CONTRAST_STD = 12.0
+DEFAULT_MAX_DESKEW_ANGLE = 15.0
+DEFAULT_MAX_DIMENSION = 1800
+ANALYSIS_WIDTH = 1000
 
 
 @dataclass
 class PreprocessResult:
-    """Kết quả tiền xử lý một ảnh bài giải."""
+    """Output of the image preprocessing pipeline."""
 
-    image: np.ndarray
+    image_bgr: np.ndarray
+    original_size: Tuple[int, int]  # (width, height)
+    processed_size: Tuple[int, int]  # (width, height)
     blur_score: float
+    tenengrad_score: float
     is_blurry: bool
-    rotation_angle: float
-    flags: list[str] = field(default_factory=list)
+    deskew_angle: float
+    contrast_std: float
+    mean_brightness: float
+    quality_flags: list[str] = field(default_factory=list)
+
+    def to_png_bytes(self) -> bytes:
+        """Encode the processed image to PNG bytes."""
+        ok, buf = cv2.imencode(".png", self.image_bgr)
+        if not ok:
+            raise RuntimeError("Failed to encode preprocessed image to PNG.")
+        return buf.tobytes()
+
+    def to_jpeg_bytes(self, quality: int = 92) -> bytes:
+        """Encode the processed image to JPEG bytes."""
+        ok, buf = cv2.imencode(
+            ".jpg", self.image_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), quality]
+        )
+        if not ok:
+            raise RuntimeError("Failed to encode preprocessed image to JPEG.")
+        return buf.tobytes()
+
+    def to_base64_jpeg(self, quality: int = 92) -> str:
+        """Encode the processed image as a base64 JPEG string."""
+        return base64.b64encode(self.to_jpeg_bytes(quality=quality)).decode("ascii")
 
 
-def _resize_long_side(img: np.ndarray, target_long_side: int) -> np.ndarray:
-    """Thay đổi kích thước ảnh sao cho cạnh dài bằng target_long_side, giữ nguyên tỉ lệ."""
-    h, w = img.shape[:2]
-    long_side = max(h, w)
-    if long_side == 0 or long_side == target_long_side:
-        return img
-    scale = target_long_side / float(long_side)
-    new_w = max(1, int(round(w * scale)))
-    new_h = max(1, int(round(h * scale)))
-    interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
-    return cv2.resize(img, (new_w, new_h), interpolation=interp)
-
-
-def _to_gray(img: np.ndarray) -> np.ndarray:
-    """Chuyển ảnh BGR/BGRA hoặc ảnh xám về ảnh xám 2D."""
-    if img.ndim == 2:
-        return img
-    if img.shape[2] == 4:
-        return cv2.cvtColor(img, cv2.COLOR_BGRA2GRAY)
-    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-
-
-def load_image(path: str | Path) -> np.ndarray:
-    """Đọc ảnh từ đường dẫn, áp dụng EXIF orientation và trả về mảng BGR."""
-    img_path = Path(path)
-    if not img_path.is_file():
-        raise FileNotFoundError(f"Không tìm thấy file ảnh: {img_path}")
+def load_image_safe(image_path: str | Path) -> np.ndarray:
+    """Load an image as BGR numpy array, respecting EXIF orientation and Unicode paths."""
+    path = Path(image_path)
+    if not path.exists() or not path.is_file():
+        raise FileNotFoundError(f"Image file not found: {path}")
 
     try:
-        with Image.open(img_path) as pil_img:
-            transposed = ImageOps.exif_transpose(pil_img)
-            rgb_img = transposed.convert("RGB")
-            rgb_arr = np.asarray(rgb_img)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise ValueError(f"Không thể đọc file ảnh '{img_path}': {exc}") from exc
-
-    if rgb_arr.size == 0:
-        raise ValueError(f"File ảnh rỗng: {img_path}")
-
-    return cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2BGR)
-
-
-def _projection_score(binary: np.ndarray, angle: float) -> float:
-    """Tính phương sai tổng pixel theo hàng sau khi xoay ảnh nhị phân một góc."""
-    h, w = binary.shape[:2]
-    center = (w / 2.0, h / 2.0)
-    matrix = cv2.getRotationMatrix2D(center, angle, 1.0)
-    rotated = cv2.warpAffine(
-        binary,
-        matrix,
-        (w, h),
-        flags=cv2.INTER_NEAREST,
-        borderMode=cv2.BORDER_CONSTANT,
-        borderValue=0,
-    )
-    row_sums = rotated.sum(axis=1, dtype=np.float64)
-    return float(np.var(row_sums))
+        with Image.open(path) as pil_img:
+            pil_img = ImageOps.exif_transpose(pil_img)
+            if pil_img.mode == "RGBA":
+                # Composite transparent background onto white paper
+                background = Image.new("RGB", pil_img.size, (255, 255, 255))
+                background.paste(pil_img, mask=pil_img.split()[3])
+                rgb = np.array(background)
+            else:
+                rgb = np.array(pil_img.convert("RGB"))
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    except Exception as exc:
+        # Fallback to numpy fromfile + cv2.imdecode for edge formats
+        raw = np.fromfile(str(path), dtype=np.uint8)
+        bgr = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+        if bgr is None:
+            raise ValueError(f"Unable to decode image '{path}': {exc}") from exc
+        return bgr
 
 
-def deskew(img: np.ndarray) -> tuple[np.ndarray, float]:
-    """Ước lượng và chỉnh nghiêng trong khoảng ±15°.
+def _resize_for_analysis(gray: np.ndarray, target_width: int = ANALYSIS_WIDTH) -> np.ndarray:
+    """Resize grayscale image to a standard width so blur thresholds are resolution-invariant."""
+    h, w = gray.shape[:2]
+    if w == 0 or h == 0:
+        return gray
+    scale = target_width / float(w)
+    if abs(scale - 1.0) < 0.05:
+        return gray
+    new_h = max(1, int(round(h * scale)))
+    interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
+    return cv2.resize(gray, (target_width, new_h), interpolation=interp)
 
-    Trả về (ảnh sau xoay, góc đã xoay theo độ; dương = ngược chiều kim đồng hồ).
-    Nếu không ước lượng được hoặc góc quá nhỏ thì giữ nguyên ảnh và trả góc 0.0.
+
+def detect_blur(
+    image_bgr: np.ndarray,
+    laplacian_threshold: float = DEFAULT_BLUR_LAPLACIAN_THRESHOLD,
+    tenengrad_threshold: float = DEFAULT_BLUR_TENENGRAD_THRESHOLD,
+) -> Tuple[bool, float, float]:
+    """Detect whether an image is too blurry for reliable math OCR.
+
+    Uses both:
+    1. Variance of Laplacian (sensitive to sharp ink strokes)
+    2. Tenengrad gradient energy (robust against sparse text on large blank paper)
+
+    Returns:
+        (is_blurry, laplacian_var, tenengrad_score)
     """
-    if img.size == 0:
-        return img, 0.0
+    if image_bgr is None or image_bgr.size == 0:
+        return True, 0.0, 0.0
 
-    gray = _to_gray(img)
-    small = _resize_long_side(gray, 512) if max(gray.shape[:2]) > 512 else gray
+    gray = (
+        cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+        if image_bgr.ndim == 3
+        else image_bgr
+    )
+    norm_gray = _resize_for_analysis(gray, target_width=ANALYSIS_WIDTH)
 
-    blurred = cv2.GaussianBlur(small, (3, 3), 0)
+    # Focus blur measurement on ink-bearing regions if present, so large blank margins
+    # don't artificially drag down the variance of a crisp handwritten page.
+    edges = cv2.Canny(norm_gray, 50, 150)
+    lap = cv2.Laplacian(norm_gray, cv2.CV_64F)
+    lap_var_global = float(lap.var())
+
+    # Sobel gradient magnitude (Tenengrad)
+    gx = cv2.Sobel(norm_gray, cv2.CV_64F, 1, 0, ksize=3)
+    gy = cv2.Sobel(norm_gray, cv2.CV_64F, 0, 1, ksize=3)
+    grad_mag = np.sqrt(gx * gx + gy * gy)
+    tenengrad_global = float(np.mean(grad_mag))
+
+    # If there are ink strokes, also inspect the top 15% highest-gradient pixels
+    # (captures ink sharpness independent of whitespace ratio).
+    top_k_thresh = float(np.percentile(grad_mag, 85))
+    ink_mask = grad_mag >= max(top_k_thresh, 1.0)
+    if int(np.sum(ink_mask)) > 100 and int(np.count_nonzero(edges)) > 50:
+        lap_var_ink = float(np.var(lap[ink_mask]))
+        tenengrad_ink = float(np.mean(grad_mag[ink_mask]))
+        # Use a conservative blend that doesn't falsely flag sparse, sharp notes
+        lap_score = max(lap_var_global, 0.35 * lap_var_ink)
+        ten_score = max(tenengrad_global, 0.40 * tenengrad_ink)
+    else:
+        lap_score = lap_var_global
+        ten_score = tenengrad_global
+
+    is_blurry = (lap_score < laplacian_threshold) and (ten_score < tenengrad_threshold)
+    # Also flag if Laplacian variance is extremely low regardless of lighting gradients
+    if lap_score < laplacian_threshold * 0.45:
+        is_blurry = True
+
+    return is_blurry, round(lap_score, 2), round(ten_score, 2)
+
+
+def estimate_skew_angle(
+    image_bgr: np.ndarray,
+    max_angle: float = DEFAULT_MAX_DESKEW_ANGLE,
+) -> float:
+    """Estimate small page rotation angle (in degrees) for deskewing.
+
+    Positive angle means counter-clockwise rotation needed to straighten text lines.
+    Returns 0.0 if skew is negligible or cannot be reliably estimated.
+    """
+    gray = (
+        cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+        if image_bgr.ndim == 3
+        else image_bgr
+    )
+    small = _resize_for_analysis(gray, target_width=800)
+
+    # Adaptive threshold to isolate handwritten strokes / ruled lines
     binary = cv2.adaptiveThreshold(
-        blurred,
+        small,
         255,
         cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
         cv2.THRESH_BINARY_INV,
         25,
-        10,
+        15,
     )
 
-    fg_ratio = float(np.count_nonzero(binary)) / float(binary.size)
-    if fg_ratio < 0.002 or fg_ratio > 0.85:
-        return img, 0.0
+    # Connect nearby strokes horizontally to form text lines
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 3))
+    dilated = cv2.dilate(binary, kernel, iterations=1)
 
-    # Tìm thô với bước 0.5° trong [-15°, +15°]
-    coarse_angles = np.arange(-MAX_DESKEW_ANGLE, MAX_DESKEW_ANGLE + 0.01, 0.5)
-    coarse_scores = [_projection_score(binary, float(a)) for a in coarse_angles]
-    best_idx = int(np.argmax(coarse_scores))
-    best_angle = float(coarse_angles[best_idx])
+    edges = cv2.Canny(dilated, 50, 150)
+    lines = cv2.HoughLinesP(
+        edges,
+        rho=1,
+        theta=np.pi / 360.0,
+        threshold=80,
+        minLineLength=max(60, small.shape[1] // 8),
+        maxLineGap=20,
+    )
 
-    median_score = float(np.median(coarse_scores))
-    if median_score <= 0 or coarse_scores[best_idx] < median_score * 1.05:
-        return img, 0.0
+    if lines is None or len(lines) < 3:
+        return 0.0
 
-    # Tinh chỉnh quanh góc tốt nhất với bước 0.1°
-    fine_start = max(-MAX_DESKEW_ANGLE, best_angle - 0.5)
-    fine_end = min(MAX_DESKEW_ANGLE, best_angle + 0.5)
-    fine_angles = np.arange(fine_start, fine_end + 0.01, 0.1)
-    fine_scores = [_projection_score(binary, float(a)) for a in fine_angles]
-    best_angle = float(fine_angles[int(np.argmax(fine_scores))])
+    angles: list[float] = []
+    weights: list[float] = []
+    for line in lines[:, 0]:
+        x1, y1, x2, y2 = line
+        dx = x2 - x1
+        dy = y2 - y1
+        if dx == 0:
+            continue
+        angle = float(np.degrees(np.arctan2(dy, dx)))
+        if abs(angle) <= max_angle:
+            length = float(np.hypot(dx, dy))
+            angles.append(angle)
+            weights.append(length)
 
-    if abs(best_angle) < 0.3:
-        return img, 0.0
+    if len(angles) < 3:
+        return 0.0
 
-    h, w = img.shape[:2]
-    matrix = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), best_angle, 1.0)
-    rotated = cv2.warpAffine(
-        img,
-        matrix,
-        (w, h),
+    # Weighted median is robust against diagonal fraction bars / matrix brackets
+    order = np.argsort(angles)
+    sorted_angles = np.array(angles)[order]
+    sorted_weights = np.array(weights)[order]
+    cum_w = np.cumsum(sorted_weights)
+    median_idx = int(np.searchsorted(cum_w, 0.5 * cum_w[-1]))
+    median_angle = float(sorted_angles[min(median_idx, len(sorted_angles) - 1)])
+
+    # Ignore tiny jitter (< 0.8 degrees) to avoid unnecessary interpolation blur
+    if abs(median_angle) < 0.8:
+        return 0.0
+    return round(median_angle, 2)
+
+
+def rotate_image(image_bgr: np.ndarray, angle_degrees: float) -> np.ndarray:
+    """Rotate image by angle_degrees around its center, filling borders with white."""
+    if abs(angle_degrees) < 1e-3:
+        return image_bgr
+
+    h, w = image_bgr.shape[:2]
+    center = (w / 2.0, h / 2.0)
+    rot_mat = cv2.getRotationMatrix2D(center, angle_degrees, 1.0)
+
+    cos = abs(rot_mat[0, 0])
+    sin = abs(rot_mat[0, 1])
+    new_w = int(round((h * sin) + (w * cos)))
+    new_h = int(round((h * cos) + (w * sin)))
+
+    rot_mat[0, 2] += (new_w / 2.0) - center[0]
+    rot_mat[1, 2] += (new_h / 2.0) - center[1]
+
+    return cv2.warpAffine(
+        image_bgr,
+        rot_mat,
+        (new_w, new_h),
         flags=cv2.INTER_CUBIC,
-        borderMode=cv2.BORDER_REPLICATE,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(255, 255, 255),
     )
-    return rotated, round(best_angle, 2)
 
 
-def enhance(img: np.ndarray) -> np.ndarray:
-    """Tăng tương phản cục bộ bằng CLAHE và làm nét nhẹ bằng unsharp mask."""
+def enhance_contrast(image_bgr: np.ndarray) -> np.ndarray:
+    """Normalize uneven paper illumination and boost ink contrast for Vision LLMs.
+
+    Unlike harsh binary thresholding (which breaks thin minus signs, dots, and
+    superscripts), this keeps smooth grayscale/color detail while cleaning shadows.
+    """
+    # Work in LAB color space so ink colors (blue/black/red pen) stay readable
+    lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB)
+    l_chan, a_chan, b_chan = cv2.split(lab)
+
+    # Estimate smooth paper illumination background via large morphological closing
+    kernel_size = max(21, (min(image_bgr.shape[:2]) // 25) | 1)
+    kernel_size = min(kernel_size, 61)
+    bg_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
+    background = cv2.morphologyEx(l_chan, cv2.MORPH_CLOSE, bg_kernel)
+    background = cv2.GaussianBlur(background, (0, 0), sigmaX=7)
+
+    # Normalize illumination: divide lightness by background (clamped to avoid div/0)
+    bg_safe = np.maximum(background.astype(np.float32), 1.0)
+    normalized_l = np.clip((l_chan.astype(np.float32) / bg_safe) * 245.0, 0, 255).astype(
+        np.uint8
+    )
+
+    # Apply gentle CLAHE to bring out faint pencil/pen strokes
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    enhanced_l = clahe.apply(normalized_l)
 
-    if img.ndim == 2:
-        contrasted = clahe.apply(img)
-    else:
-        lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
-        l_ch, a_ch, b_ch = cv2.split(lab)
-        l_enhanced = clahe.apply(l_ch)
-        merged = cv2.merge((l_enhanced, a_ch, b_ch))
-        contrasted = cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+    # Blend normalized and CLAHE lightness to keep background clean
+    blended_l = cv2.addWeighted(normalized_l, 0.45, enhanced_l, 0.55, 0)
 
-    blurred = cv2.GaussianBlur(contrasted, (0, 0), sigmaX=1.0)
-    sharpened = cv2.addWeighted(contrasted, 1.3, blurred, -0.3, 0)
+    merged = cv2.merge((blended_l, a_chan, b_chan))
+    enhanced_bgr = cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+
+    # Mild unsharp mask to crisp up slightly soft handwriting strokes
+    blurred = cv2.GaussianBlur(enhanced_bgr, (0, 0), sigmaX=1.2)
+    sharpened = cv2.addWeighted(enhanced_bgr, 1.25, blurred, -0.25, 0)
     return sharpened
 
 
-def blur_score(img: np.ndarray) -> float:
-    """Tính phương sai Laplacian trên ảnh xám sau khi resize cạnh dài về 1024px."""
-    gray = _to_gray(img)
-    resized = _resize_long_side(gray, BLUR_LONG_SIDE)
-    laplacian = cv2.Laplacian(resized, cv2.CV_64F)
-    return float(laplacian.var())
+def resize_max_dimension(
+    image_bgr: np.ndarray, max_dim: int = DEFAULT_MAX_DIMENSION
+) -> np.ndarray:
+    """Resize image if its longest side exceeds max_dim, preserving aspect ratio."""
+    h, w = image_bgr.shape[:2]
+    longest = max(h, w)
+    if longest <= max_dim:
+        return image_bgr
+    scale = max_dim / float(longest)
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+    return cv2.resize(image_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
-def is_too_blurry(score: float, threshold: float = BLUR_THRESHOLD) -> bool:
-    """Kiểm tra ảnh có quá mờ so với ngưỡng hay không."""
-    return bool(score < threshold)
+def preprocess_image(
+    image_path: str | Path,
+    *,
+    auto_deskew: bool = True,
+    enhance: bool = True,
+    max_dimension: int = DEFAULT_MAX_DIMENSION,
+    blur_laplacian_threshold: float = DEFAULT_BLUR_LAPLACIAN_THRESHOLD,
+    blur_tenengrad_threshold: float = DEFAULT_BLUR_TENENGRAD_THRESHOLD,
+    save_debug_path: Optional[str | Path] = None,
+) -> PreprocessResult:
+    """Run full preprocessing pipeline on a handwritten math photo.
 
+    Steps:
+        1. Load image safely with EXIF orientation fix
+        2. Measure raw image quality (blur, brightness, contrast)
+        3. Resize to optimal resolution for Vision LLM
+        4. Deskew slightly tilted page
+        5. Enhance contrast & normalize shadows
 
-def to_base64(img: np.ndarray, max_side: int = 2000) -> str:
-    """Resize ảnh nếu cạnh dài vượt max_side rồi mã hóa JPEG sang chuỗi base64."""
-    h, w = img.shape[:2]
-    processed = _resize_long_side(img, max_side) if max(h, w) > max_side else img
-    ok, buffer = cv2.imencode(".jpg", processed, [cv2.IMWRITE_JPEG_QUALITY, 90])
-    if not ok:
-        raise ValueError("Không thể mã hóa ảnh sang định dạng JPEG.")
-    return base64.b64encode(buffer.tobytes()).decode("ascii")
+    Args:
+        image_path: Path to input image file.
+        auto_deskew: Whether to auto-correct small page rotation.
+        enhance: Whether to apply lighting normalization & contrast enhancement.
+        max_dimension: Maximum width/height in pixels after resizing.
+        blur_laplacian_threshold: Laplacian variance threshold for blur flag.
+        blur_tenengrad_threshold: Tenengrad gradient threshold for blur flag.
+        save_debug_path: Optional path to save the preprocessed image for inspection.
 
+    Returns:
+        PreprocessResult containing the processed image and quality metrics.
+    """
+    bgr = load_image_safe(image_path)
+    orig_h, orig_w = bgr.shape[:2]
 
-def preprocess(path: str | Path) -> PreprocessResult:
-    """Chạy toàn bộ pipeline tiền xử lý cho một ảnh bài giải."""
-    raw = load_image(path)
-    deskewed, angle = deskew(raw)
-    score = blur_score(deskewed)
-    blurry = is_too_blurry(score)
-    enhanced = enhance(deskewed)
+    # Measure quality on raw image before sharpening (sharpening masks true blur)
+    gray_raw = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    mean_brightness = float(np.mean(gray_raw))
+    contrast_std = float(np.std(gray_raw))
+    is_blurry, blur_score, tenengrad_score = detect_blur(
+        bgr,
+        laplacian_threshold=blur_laplacian_threshold,
+        tenengrad_threshold=blur_tenengrad_threshold,
+    )
 
-    flags: list[str] = []
-    if abs(angle) > 0.0:
-        flags.append("deskewed")
-    if blurry:
-        flags.append("too_blurry")
+    quality_flags: list[str] = []
+    if is_blurry:
+        quality_flags.append("BLURRY_IMAGE")
+    if contrast_std < DEFAULT_MIN_CONTRAST_STD:
+        quality_flags.append("LOW_CONTRAST")
+    if mean_brightness < 45.0:
+        quality_flags.append("TOO_DARK")
+    elif mean_brightness > 248.0 and contrast_std < 8.0:
+        quality_flags.append("BLANK_OR_OVEREXPOSED")
+    if min(orig_w, orig_h) < 200:
+        quality_flags.append("LOW_RESOLUTION")
+
+    processed = resize_max_dimension(bgr, max_dim=max_dimension)
+
+    deskew_angle = 0.0
+    if auto_deskew:
+        deskew_angle = estimate_skew_angle(processed)
+        if abs(deskew_angle) >= 0.8:
+            processed = rotate_image(processed, deskew_angle)
+
+    if enhance:
+        processed = enhance_contrast(processed)
+
+    proc_h, proc_w = processed.shape[:2]
+
+    if save_debug_path is not None:
+        out_path = Path(save_debug_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        ok, buf = cv2.imencode(out_path.suffix or ".png", processed)
+        if ok:
+            buf.tofile(str(out_path))
 
     return PreprocessResult(
-        image=enhanced,
-        blur_score=score,
-        is_blurry=blurry,
-        rotation_angle=angle,
-        flags=flags,
+        image_bgr=processed,
+        original_size=(orig_w, orig_h),
+        processed_size=(proc_w, proc_h),
+        blur_score=blur_score,
+        tenengrad_score=tenengrad_score,
+        is_blurry=is_blurry,
+        deskew_angle=deskew_angle,
+        contrast_std=round(contrast_std, 2),
+        mean_brightness=round(mean_brightness, 2),
+        quality_flags=quality_flags,
     )
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Tiền xử lý ảnh bài giải viết tay và lưu ảnh kết quả."
-    )
-    parser.add_argument("image", help="Đường dẫn tới ảnh đầu vào")
-    parser.add_argument(
-        "--out",
-        required=True,
-        help="Thư mục lưu ảnh sau khi tiền xử lý",
-    )
-    return parser
-
-
-def main() -> None:
-    """Điểm vào CLI cho module tiền xử lý."""
-    parser = _build_parser()
-    args = parser.parse_args()
-
-    result = preprocess(args.image)
-    out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    src_path = Path(args.image)
-    out_path = out_dir / f"{src_path.stem}_preprocessed.jpg"
-    cv2.imwrite(str(out_path), result.image)
-
-    print(f"blur_score: {result.blur_score:.2f}")
-    print(f"rotation_angle: {result.rotation_angle:.2f}")
-    print(f"is_blurry: {result.is_blurry}")
-    print(f"saved: {out_path}")
-
-
-if __name__ == "__main__":
-    main()

@@ -1,9 +1,13 @@
-opencv-python-headless
-numpy
-Pillow
-python-dotenv
-google-genai
-httpx
-pydantic
-pytest
-sympy
+# Core dependencies for Socra - Package 3 (Vision LLM OCR)
+opencv-python>=4.9.0
+Pillow>=10.0.0
+numpy>=1.26.0
+sympy>=1.12
+python-dotenv>=1.0.0
+
+# Vision LLM SDKs (supports both Gemini & OpenAI)
+google-genai>=1.0.0
+openai>=1.40.0
+
+# Testing
+pytest>=8.0.0
