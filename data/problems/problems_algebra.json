@@ -3,8 +3,8 @@
   "subject": "algebra",
   "package": "Goi 1 - Ngan hang de Toan",
   "team": "HKT",
-  "last_updated": "2026-12-05",
-  "notes": "Placeholder tham so trong template viet dang [[ten]]. Truong expected_answer_latex va answer_template_latex chi chua bieu thuc LaTeX thuan tuy de parse_latex_safe (Goi 2) doc truc tiep. Ma tran trong *_sympy viet dang Matrix([[...],[...]]). Dieu kien tham so viet dang Ne/Eq cua SymPy.",
+  "last_updated": "2026-12-08",
+  "notes": "Placeholder tham so trong template viet dang [[ten]] (he so nhan bien co min >= 2 de tranh '1x', tham so thay vao bieu thuc deu duong de tranh '--5'). Luu y cho Goi 2 (variant_gen.py): thay [[ten]] vao prompt_template_latex de hien thi de, con dap an chuan cua bien the PHAI duoc tinh/rut gon va render tu answer_template_sympy qua SymPy (sympy.latex) thay vi thay chuoi tho vao answer_template_latex. Ma tran viet dang Matrix([[...],[...]]), dieu kien viet dang Ne/Eq.",
   "problems": [
     {
       "problem_id": "ALG_01",
@@ -68,6 +68,21 @@
           "check_type": "value",
           "trap_note": "Với ma trận vuông cấp n = 3, det(kA) = k³·det(A). Sinh viên hay nhầm thành k·det(A) (sai).",
           "example": { "params": { "k": 2 }, "answer_latex": "8" }
+        },
+        {
+          "template_id": "ALG_01_V3",
+          "tier": 3,
+          "change_type": "ket_hop_bien_doi_hang_va_chuyen_vi",
+          "prompt_template_latex": "Cho ma trận $A$ cấp $3$ ở trên có $\\det(A) = 1$. Gọi $B$ là ma trận thu được từ $A$ bằng cách đổi chỗ hàng $1$ và hàng $3$, sau đó nhân hàng $2$ với $[[k]]$. Tính $\\det\\left(2 B^{T}\\right)$.",
+          "params": {
+            "k": { "type": "integer", "min": 2, "max": 6 }
+          },
+          "constraints": [],
+          "answer_template_latex": "-8\\cdot [[k]]",
+          "answer_template_sympy": "-8*k",
+          "check_type": "value",
+          "trap_note": "Đổi chỗ 2 hàng làm đổi dấu det (thành -1); nhân 1 hàng với k làm det nhân k (thành -k); chuyển vị giữ nguyên det; nhân cả ma trận cấp 3 với 2 làm det nhân 2³ = 8 ⇒ kết quả -8k.",
+          "example": { "params": { "k": 3 }, "answer_latex": "-24" }
         }
       ]
     },
@@ -137,6 +152,21 @@
           "answer_template_sympy": "Eq(m, a*b)",
           "check_type": "condition",
           "example": { "params": { "a": 2, "b": 3 }, "answer_latex": "m = 6" }
+        },
+        {
+          "template_id": "ALG_02_V3",
+          "tier": 3,
+          "change_type": "phuong_trinh_ma_tran",
+          "prompt_template_latex": "Với ma trận $A = \\begin{pmatrix} 2 & 1 \\\\ 5 & 3 \\end{pmatrix}$ ở bài gốc, tìm ma trận $X$ cấp $2$ thỏa mãn phương trình $X A = \\begin{pmatrix} 1 & 0 \\\\ 0 & [[k]] \\end{pmatrix}$.",
+          "params": {
+            "k": { "type": "integer", "min": 2, "max": 6 }
+          },
+          "constraints": [],
+          "answer_template_latex": "\\begin{pmatrix} 3 & -1 \\\\ -5\\cdot [[k]] & 2\\cdot [[k]] \\end{pmatrix}",
+          "answer_template_sympy": "Matrix([[3, -1], [-5*k, 2*k]])",
+          "check_type": "matrix",
+          "trap_note": "Phải nhân A⁻¹ vào BÊN PHẢI: X = D·A⁻¹. Sinh viên không nắm tính không giao hoán của phép nhân ma trận sẽ tính nhầm X = A⁻¹·D = [[3, -k], [-5, 2k]] (sai).",
+          "example": { "params": { "k": 2 }, "answer_latex": "\\begin{pmatrix} 3 & -1 \\\\ -10 & 4 \\end{pmatrix}" }
         }
       ]
     },
@@ -347,6 +377,21 @@
           "check_type": "condition",
           "trap_note": "Vế trái phương trình 3 bằng tổng vế trái PT1 và PT2 (3x + 2z = (x+y+z) + (2x-y+z)), nên hệ tương thích khi và chỉ khi c = 6 + 3 = 9.",
           "example": { "params": {}, "answer_latex": "c = 9" }
+        },
+        {
+          "template_id": "ALG_05_V3",
+          "tier": 3,
+          "change_type": "nghiem_rieng_he_vo_so_nghiem",
+          "prompt_template_latex": "Hệ phương trình suy biến $\\begin{cases} x + y + z = 6 \\\\ 2x - y + z = 3 \\\\ 3x + 2z = 9 \\end{cases}$ có vô số nghiệm phụ thuộc một ẩn tự do. Tìm nghiệm riêng $(x, y, z)$ của hệ thỏa mãn $y = [[k]]$.",
+          "params": {
+            "k": { "type": "integer", "min": 3, "max": 7 }
+          },
+          "constraints": [],
+          "answer_template_latex": "(2\\cdot [[k]] - 3,\\ [[k]],\\ 9 - 3\\cdot [[k]])",
+          "answer_template_sympy": "(2*k - 3, k, 9 - 3*k)",
+          "check_type": "vector",
+          "trap_note": "Khử y hoặc biểu diễn theo ẩn tự do y = k: lấy PT2 - PT1 được x - 2y = -3 ⇒ x = 2k - 3, thế vào PT1 được z = 9 - 3k.",
+          "example": { "params": { "k": 3 }, "answer_latex": "(3, 3, 0)" }
         }
       ]
     },
@@ -456,7 +501,7 @@
           "change_type": "dieu_kien_so_chieu",
           "prompt_template_latex": "Tìm tham số $m$ để không gian nghiệm của hệ $\\begin{cases} x_1 + 2x_2 - x_3 + [[k]]x_4 = 0 \\\\ 2x_1 + 4x_2 - 2x_3 + mx_4 = 0 \\end{cases}$ có số chiều bằng $3$.",
           "params": {
-            "k": { "type": "integer", "min": 1, "max": 5 }
+            "k": { "type": "integer", "min": 2, "max": 6 }
           },
           "constraints": [],
           "answer_template_latex": "m = 2\\cdot [[k]]",
@@ -520,15 +565,15 @@
           "change_type": "doi_vecto",
           "prompt_template_latex": "Tìm tọa độ của vectơ $v = ([[p]], [[q]], [[r]])$ đối với cơ sở $(u_1, u_2, u_3)$ ở trên.",
           "params": {
-            "p": { "type": "integer", "min": -5, "max": 6 },
-            "q": { "type": "integer", "min": -5, "max": 6 },
-            "r": { "type": "integer", "min": -5, "max": 6 }
+            "p": { "type": "integer", "min": 1, "max": 9 },
+            "q": { "type": "integer", "min": 1, "max": 9 },
+            "r": { "type": "integer", "min": 1, "max": 9 }
           },
           "constraints": [],
           "answer_template_latex": "\\left(\\frac{[[p]] + [[q]] - [[r]]}{2},\\ \\frac{[[q]] + [[r]] - [[p]]}{2},\\ \\frac{[[p]] + [[r]] - [[q]]}{2}\\right)",
           "answer_template_sympy": "((p + q - r)/2, (q + r - p)/2, (p + r - q)/2)",
           "check_type": "vector",
-          "generator_hint": "Hợp lệ 100% trên Q^3 cho mọi bộ số nguyên (p, q, r).",
+          "generator_hint": "Miền p, q, r nguyên dương [1, 9] hợp lệ 100% trên Q^3 và tránh lỗi dấu '--' nếu thay chuỗi trực tiếp.",
           "example": { "params": { "p": 4, "q": 2, "r": 6 }, "answer_latex": "(0, 2, 4)" }
         },
         {
@@ -543,6 +588,23 @@
           "check_type": "vector",
           "trap_note": "Cơ sở là hệ có thứ tự: hoán vị u₁ và u₂ thì hai thành phần tọa độ đầu tiên đổi chỗ thành (3, 2, 1).",
           "example": { "params": {}, "answer_latex": "(3, 2, 1)" }
+        },
+        {
+          "template_id": "ALG_08_V3",
+          "tier": 3,
+          "change_type": "bai_toan_nguoc_toa_do",
+          "prompt_template_latex": "Trong $\\mathbb{R}^{3}$ với cơ sở $B = (u_1, u_2, u_3)$ ở bài gốc, biết vectơ $w = ([[a]], m, [[b]])$ có thành phần tọa độ thứ ba đối với cơ sở $B$ bằng $[[c]]$ (tức $[w]_B = (\\alpha, \\beta, [[c]])$). Tìm giá trị thực của $m$.",
+          "params": {
+            "a": { "type": "integer", "min": 2, "max": 6 },
+            "b": { "type": "integer", "min": 2, "max": 6 },
+            "c": { "type": "integer", "min": 1, "max": 4 }
+          },
+          "constraints": [],
+          "answer_template_latex": "m = [[a]] + [[b]] - 2\\cdot [[c]]",
+          "answer_template_sympy": "Eq(m, a + b - 2*c)",
+          "check_type": "condition",
+          "trap_note": "Từ α + c = a, α + β = m, β + c = b suy ra (α + c) + (β + c) - (α + β) = 2c = a + b - m ⇔ m = a + b - 2c.",
+          "example": { "params": { "a": 4, "b": 6, "c": 2 }, "answer_latex": "m = 6" }
         }
       ]
     }
