@@ -1,6 +1,12 @@
 .env
+.venv/
+.vscode/
 __pycache__/
 *.py[cod]
 *.pyc
 .pytest_cache/
 tmp_*/
+*.db
+*.db-wal
+*.db-shm
+data/ml_sessions_log.csv

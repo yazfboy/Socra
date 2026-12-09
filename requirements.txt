@@ -1,11 +1,12 @@
-# Core dependencies for Socra - Package 3 (Vision LLM OCR)
+# Core dependencies for Socra (Goi 2 SymPy + Goi 3 OCR + Goi 4 Backend Core)
 opencv-python>=4.9.0
 Pillow>=10.0.0
 numpy>=1.26.0
 sympy>=1.12
+pydantic>=2.7.0
 python-dotenv>=1.0.0
 
-# Vision LLM SDKs (supports both Gemini & OpenAI)
+# LLM & Vision LLM SDKs (supports both Gemini & OpenAI)
 google-genai>=1.0.0
 openai>=1.40.0
 
