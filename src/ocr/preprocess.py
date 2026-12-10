@@ -208,7 +208,7 @@ def estimate_skew_angle(
 
     angles: list[float] = []
     weights: list[float] = []
-    for line in lines[:, 0]:
+    for line in lines.reshape(-1, 4):
         x1, y1, x2, y2 = line
         dx = x2 - x1
         dy = y2 - y1

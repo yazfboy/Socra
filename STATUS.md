@@ -4,7 +4,8 @@
 - **Gói 1 (Ngân hàng đề Toán, Rubric & Ca kiểm thử):** Đã xong (đã merge `main`, commit `4e27ef1`).
 - **Gói 3 (Pipeline OCR chữ viết tay & đánh giá `eval_ocr`):** Đã xong (đã merge `main`, commit `0a7a7f9`).
 - **Gói 2 (Trọng tài Toán SymPy & Bộ sinh biến thể):** Đã xong — PASS AC (merge nhánh `feat/goi-2-sympy` vào `main`).
-- **Gói 4+ (Sanitizer, Engine vấn đáp LLM, UI Streamlit):** Chưa làm.
+- **Gói 4 (Lõi hệ thống: Schemas, SQLite 5 bảng, Sanitizer, Scoring, Engine 3 tầng & CSV ML Export):** Đã hoàn thành trên nhánh `feat/goi-4-core` (thư mục `F:\socra\goi-4`).
+- **Gói 5+ (UI Streamlit & Đánh giá/ML):** Chưa làm.
 
 ## 2. Stack & Lệnh chạy
 - **Stack:** Python 3.12+, SymPy (`sympy`), OpenCV (`opencv-python-headless`), Pillow, Google GenAI (`google-genai`), Pydantic, Pytest.
