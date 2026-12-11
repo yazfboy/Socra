@@ -1,0 +1,318 @@
+"""Automated architecture, E2E client, and Streamlit AppTest suite for Goi 5 UI."""
+
+from __future__ import annotations
+
+import ast
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from src.schemas import OcrResult, OcrStep
+from src.ui.api_client import SocraApiClient
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+UI_DIR = REPO_ROOT / "src" / "ui"
+
+
+# ---------------------------------------------------------------------------
+# 1. Architecture boundary checks (AC5: strict separation via api_client.py)
+# ---------------------------------------------------------------------------
+
+def test_ui_pages_only_call_backend_via_api_client():
+    """Ensure app.py and pages/*.py never import src.core, src.ocr, src.sympy_judge, or sqlite3 directly."""
+    ui_view_files = [
+        UI_DIR / "app.py",
+        UI_DIR / "styles.py",
+        UI_DIR / "pages" / "student_flow.py",
+        UI_DIR / "pages" / "teacher_dashboard.py",
+    ]
+    forbidden_prefixes = (
+        "src.core",
+        "src.ocr",
+        "src.sympy_judge",
+        "sqlite3",
+        "google.genai",
+        "openai",
+    )
+
+    for py_file in ui_view_files:
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert not alias.name.startswith(forbidden_prefixes), (
+                        f"Forbidden direct import {alias.name!r} in {py_file.name}"
+                    )
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert not node.module.startswith(forbidden_prefixes), (
+                    f"Forbidden direct import from {node.module!r} in {py_file.name}"
+                )
+
+
+# ---------------------------------------------------------------------------
+# 2. SocraApiClient E2E Demo Chung Ket tests (CALC_01 & ALG_04) + OCR Confirm
+# ---------------------------------------------------------------------------
+
+def test_api_client_lists_all_16_real_problems(tmp_path: Path):
+    client = SocraApiClient(db_path=tmp_path / "test.db", llm_provider="mock")
+    all_probs = client.list_problems()
+    calc_probs = client.list_problems("calculus")
+    alg_probs = client.list_problems("algebra")
+
+    assert len(all_probs) == 16
+    assert len(calc_probs) == 8
+    assert len(alg_probs) == 8
+    assert {p["problem_id"] for p in calc_probs} == {f"CALC_0{i}" for i in range(1, 9)}
+    assert {p["problem_id"] for p in alg_probs} == {f"ALG_0{i}" for i in range(1, 9)}
+
+
+def test_e2e_demo_calc01_two_tier_hieu_and_teacher_evidence(tmp_path: Path):
+    """Demo Chung ket Phu luc B (CALC_01): 2-tier flow -> Hieu -> visible on Teacher Dashboard."""
+    client = SocraApiClient(db_path=tmp_path / "calc01.db", llm_provider="mock", variant_seed=42)
+
+    s = client.start_session(
+        user_id="sv_calc_01",
+        problem_id="CALC_01",
+        subject="calculus",
+        submitted_answer_latex="1",
+        submitted_reasoning="Dạng vô định 0/0, dùng L'Hôpital được e^0 = 1.",
+    )
+    assert s.current_tier == 1
+    assert s.initial_sympy_result is not None
+    assert s.initial_sympy_result.status == "correct"
+
+    r1 = client.submit_answer(
+        session_id=s.session_id,
+        reasoning_text=(
+            "Giới hạn có dạng vô định 0/0, tử và mẫu khả vi gần 0, "
+            "đạo hàm mẫu khác 0 và giới hạn tỉ số đạo hàm tồn tại."
+        ),
+    )
+    assert r1.completed_tier == 1
+    assert r1.next_tier == 2
+    assert r1.rubric_eval.score == 2
+    assert r1.next_variant is not None
+
+    r2 = client.submit_answer(
+        session_id=s.session_id,
+        answer_latex=r1.next_variant.expected_answer_latex,
+        reasoning_text="Áp dụng đúng điều kiện dạng vô định và quy tắc L'Hôpital.",
+    )
+    assert r2.completed_tier == 2
+    assert r2.sympy_result.status == "correct"
+    assert r2.tier3_triggered is False
+    assert r2.ready_to_finish is True
+
+    fin = client.finish_session(s.session_id)
+    assert fin.score_breakdown.level == "Hieu"
+    assert fin.score_breakdown.final_score >= 0.75
+    assert fin.within_sla_10min is True
+
+    rows = client.list_class_sessions(subject="calculus", level="Hieu")
+    assert len(rows) == 1
+    assert rows[0]["session_id"] == s.session_id
+    assert rows[0]["problem_id"] == "CALC_01"
+
+    evidence = client.get_session_evidence(s.session_id)
+    assert evidence is not None
+    assert evidence["evaluation"]["understanding_level"] == "Hieu"
+    assert len([t for t in evidence["turns"] if t["role"] == "student"]) == 2
+
+
+def test_e2e_demo_alg04_edge28_triggers_tier3_and_shows_flags(tmp_path: Path):
+    """Demo Chung ket Phu luc A (ALG_04 EDGE_28): wrong reasoning triggers Tier 3 & Teacher alert."""
+    client = SocraApiClient(db_path=tmp_path / "alg04.db", llm_provider="mock", variant_seed=7)
+
+    s = client.start_session(
+        user_id="sv_alg_04",
+        problem_id="ALG_04",
+        subject="algebra",
+        submitted_answer_latex=r"m \neq 2",
+        submitted_reasoning="det(A) = m - 2 khác 0 nên m khác 2.",
+    )
+    assert s.initial_sympy_result is not None
+    assert s.initial_sympy_result.status == "correct"
+
+    r1 = client.submit_answer(
+        session_id=s.session_id,
+        reasoning_text="Ma trận vuông A khả nghịch khi det(A) khác 0 nên theo định lý Cramer hệ có nghiệm duy nhất A^-1 B.",
+        tier2_template_id="ALG_04_V1",
+    )
+    assert r1.next_variant is not None
+    assert r1.next_variant.template_id == "ALG_04_V1"
+
+    # EDGE_28: right answer (2, 8) but wrong reasoning det(A + 2I) = det(A) + det(2I)
+    r2 = client.submit_answer(
+        session_id=s.session_id,
+        answer_latex="(2, 8)",
+        reasoning_text="rank(A) = 2; det(A + 2I) = det(A) + det(2I) = 0 + 8 = 8.",
+        tier3_template_id="ALG_04_V3",
+    )
+    assert r2.sympy_result.status == "correct"
+    assert r2.rubric_eval.reasoning_valid is False
+    assert r2.tier3_triggered is True
+    assert r2.ready_to_finish is False
+    assert r2.next_tier == 3
+
+    r3 = client.submit_answer(
+        session_id=s.session_id,
+        answer_latex="(2, 2)",
+        reasoning_text="Hạng ma trận mở rộng bằng 2.",
+    )
+    assert r3.completed_tier == 3
+    assert r3.ready_to_finish is True
+
+    fin = client.finish_session(s.session_id)
+    assert fin.score_breakdown.tier3_triggered is True
+    assert fin.score_breakdown.level in ("ChuaChac", "ChuaHieu")
+    assert "RIGHT_ANSWER_WRONG_REASONING" in fin.score_breakdown.contradiction_flags
+
+    flagged = client.list_class_sessions(subject="algebra", only_flagged=True)
+    assert len(flagged) == 1
+    assert flagged[0]["session_id"] == s.session_id
+    assert flagged[0]["has_alert"] is True
+
+
+def test_api_client_ocr_precomputed_confirm_persists_without_second_ocr_call(tmp_path: Path):
+    """Confirming edited OCR output persists OCR audit in SQLite cleanly."""
+    client = SocraApiClient(
+        db_path=tmp_path / "ocr.db",
+        uploads_dir=tmp_path / "uploads",
+        llm_provider="mock",
+    )
+    saved_img = client.save_uploaded_image(b"\xff\xd8\xff\xe0fakejpg", "calc_test.jpg")
+    precomputed = OcrResult(
+        steps=[
+            OcrStep(
+                step_no=1,
+                text="Dạng 0/0, dùng L'Hôpital",
+                latex=r"\lim_{x\to 0}\frac{e^x}{1}",
+                confidence=0.82,
+            )
+        ],
+        final_answer_latex="1",
+        needs_manual_confirm=True,
+        sympy_unparseable=False,
+        error_flags=["LOW_CONFIDENCE"],
+        subject="calculus",
+        meta={"blur_score": 140.0, "avg_confidence": 0.82},
+    )
+
+    s = client.start_session(
+        user_id="sv_ocr_01",
+        problem_id="CALC_01",
+        subject="calculus",
+        image_path=saved_img,
+        precomputed_ocr=precomputed,
+        submitted_answer_latex="1",
+        submitted_reasoning="Bước 1: Dạng 0/0, dùng L'Hôpital",
+    )
+    assert s.submission_mode == "hybrid"
+    assert s.ocr_result is not None
+    assert s.ocr_result.error_flags == ["LOW_CONFIDENCE"]
+    assert "LOW_CONFIDENCE" in s.sanitization_warnings
+
+
+# ---------------------------------------------------------------------------
+# 3. Streamlit AppTest Widget-Level E2E Tests (AC1, AC2, AC3, AC4)
+# ---------------------------------------------------------------------------
+
+def test_streamlit_e2e_student_calc01_and_teacher_dashboard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Drive actual Streamlit UI widgets end-to-end: CALC_01 -> Finish -> Teacher Dashboard."""
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(tmp_path / "ui_e2e.db"))
+
+    at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    assert not at.exception
+
+    # Step 1: Enter LaTeX answer for CALC_01 and start Tier 1
+    at.text_input(key="sf_direct_latex_input").set_value("1").run()
+    at.button(key="btn_start_text_session").click().run()
+    assert not at.exception
+    assert at.session_state["sf_stage"] == "exam"
+    assert at.session_state["sf_current_tier"] == 1
+
+    # Step 2: Submit strong Tier 1 explanation
+    sid = at.session_state["sf_session_id"]
+    at.text_area(key=f"sf_t1_input_{sid}").set_value(
+        "Giới hạn có dạng vô định 0/0, tử và mẫu khả vi quanh 0, đạo hàm mẫu khác 0 và giới hạn tỉ số đạo hàm tồn tại."
+    ).run()
+    at.button(key="btn_submit_tier1").click().run()
+    assert not at.exception
+    assert at.session_state["sf_current_tier"] == 2
+    variant = at.session_state["sf_active_variant"]
+    assert variant is not None
+
+    # Step 3: Submit correct Tier 2 variant answer -> ready_to_finish=True & locked
+    at.text_input(key=f"sf_t2_latex_{sid}").set_value(variant["expected_answer_latex"]).run()
+    at.text_area(key=f"sf_t2_reason_{sid}").set_value(
+        "Áp dụng đúng điều kiện vô định và biến đổi giới hạn chuẩn."
+    ).run()
+    at.button(key="btn_submit_tier2").click().run()
+    assert not at.exception
+    assert at.session_state["sf_ready_to_finish"] is True
+    assert at.session_state["sf_tier3_triggered"] is False
+    # Verify submit button for Tier 2 is now locked (absent) and finish button is shown
+    assert not any(b.key == "btn_submit_tier2" for b in at.button)
+    assert any(b.key == "btn_finish_session" for b in at.button)
+
+    # Step 4: Finish session -> student result screen shows level & score
+    at.button(key="btn_finish_session").click().run()
+    assert not at.exception
+    assert at.session_state["sf_stage"] == "finished"
+    assert at.session_state["sf_finish_response"]["score_breakdown"]["level"] == "Hieu"
+
+    # Step 5: Switch to Teacher Dashboard -> real SQLite session appears with evidence
+    at.sidebar.radio(key="socra_nav_role").set_value("teacher").run()
+    assert not at.exception
+    assert len(at.dataframe) == 1
+    assert len(at.dataframe[0].value) == 1
+    assert at.dataframe[0].value.iloc[0]["Mã đề"] == "CALC_01"
+    assert at.dataframe[0].value.iloc[0]["Mức độ"] == "Hiểu"
+
+
+def test_streamlit_ui_ocr_confirm_and_sla_timeout_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Verify OCR confirmation alerts (blurry/missing key) & 600s SLA timeout lock work safely."""
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(tmp_path / "ui_edge.db"))
+
+    at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    assert not at.exception
+
+    # Simulate landing on OCR confirm stage with blurry + unparseable flags
+    at.session_state["sf_problem_id"] = "CALC_01"
+    at.session_state["sf_subject"] = "calculus"
+    at.session_state["sf_ocr_result"] = {
+        "steps": [],
+        "final_answer_latex": r"\frac{1}{0",
+        "needs_manual_confirm": True,
+        "sympy_unparseable": True,
+        "error_flags": ["BLURRY_IMAGE", "SYMPY_UNPARSEABLE"],
+        "subject": "calculus",
+        "meta": {"blur_score": 22.5, "avg_confidence": 0.4},
+    }
+    at.session_state["sf_ocr_edit_latex"] = "1"
+    at.session_state["sf_ocr_edit_steps"] = "Bước 1: Dùng L'Hôpital"
+    at.session_state["sf_stage"] = "ocr_confirm"
+    at.run()
+    assert not at.exception
+    assert len(at.warning) >= 1  # Shows clear OCR warning banner
+
+    # Confirm edited LaTeX -> enters Tier 1 cleanly
+    at.button(key="btn_confirm_ocr_start").click().run()
+    assert not at.exception
+    assert at.session_state["sf_stage"] == "exam"
+
+    # Simulate SLA expired (> 600s elapsed) -> Tier 1 submit locked, finish allowed
+    expired_iso = (datetime.now(timezone.utc) - timedelta(seconds=610)).isoformat()
+    at.session_state["sf_started_at"] = expired_iso
+    at.run()
+    assert not at.exception
+    assert not any(b.key == "btn_submit_tier1" for b in at.button)
+    assert any(b.key == "btn_finish_session" for b in at.button)
