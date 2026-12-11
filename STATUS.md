@@ -1,36 +1,37 @@
 # STATUS — Socra (Nhóm HKT)
 
 ## 1. Trạng thái các Phase
-- **Gói 1 (Ngân hàng đề Toán, Rubric & Ca kiểm thử):** Đã xong (đã merge `main`, commit `4e27ef1`).
-- **Gói 3 (Pipeline OCR chữ viết tay & đánh giá `eval_ocr`):** Đã xong (đã merge `main`, commit `0a7a7f9`).
-- **Gói 2 (Trọng tài Toán SymPy & Bộ sinh biến thể):** Đã xong — PASS AC (merge nhánh `feat/goi-2-sympy` vào `main`).
-- **Gói 4 (Lõi hệ thống: Schemas, SQLite 5 bảng, Sanitizer, Scoring, Engine 3 tầng & CSV ML Export):** Đã hoàn thành trên nhánh `feat/goi-4-core` (thư mục `F:\socra\goi-4`).
-- **Gói 5+ (UI Streamlit & Đánh giá/ML):** Chưa làm.
+- **Gói 1 (Ngân hàng đề Toán, Rubric & Ca kiểm thử):** Đã xong (merge `main`, `4e27ef1`).
+- **Gói 2 (Trọng tài Toán SymPy & Bộ sinh biến thể):** Đã xong (merge `main`, `75e63e8`).
+- **Gói 3 (Pipeline OCR chữ viết tay & đánh giá `eval_ocr`):** Đã xong (merge `main`, `81280dd`).
+- **Gói 4 (Backend Core: Schemas, SQLite 5 bảng, Sanitizer, Scoring, Engine 3 tầng & ML CSV Export):** Đã xong (merge `main`, `2ee139c`).
+- **Gói 5 (Web App Streamlit: Luồng Sinh viên & Dashboard Giảng viên):** Đã xong — PASS AC (merge nhánh `feat/goi-5-ui` vào `main`).
+- **Gói 6 (Đánh giá & ML hiệu chỉnh trọng số):** Chưa làm.
 
 ## 2. Stack & Lệnh chạy
-- **Stack:** Python 3.12+, SymPy (`sympy`), OpenCV (`opencv-python-headless`), Pillow, Google GenAI (`google-genai`), Pydantic, Pytest.
+- **Stack:** Python 3.12+, Streamlit (`streamlit`), SymPy (`sympy`), OpenCV (`opencv-python`), Pillow, Pandas, Google GenAI (`google-genai`), OpenAI (`openai`), Pydantic, SQLite3, Pytest.
 - **Cài đặt:** `python -m pip install -r requirements.txt`
-- **Test Gói 2 (SymPy Judge):** `python -m pytest tests/test_sympy_judge.py -v` (208/208 pass).
-- **Test Gói 3 (OCR):** `python -m pytest tests/ocr -v` (44/44 pass).
-- **Chạy OCR mock:** `python -m src.ocr.ocr_pipeline tests/ocr/samples/calculus/calc_01_test.jpg --subject calculus --mock`
+- **Chạy Web App (Mock offline):** `$env:LLM_PROVIDER="mock"; streamlit run src/ui/app.py` (URL `http://localhost:8501`).
+- **Chạy toàn bộ test:** `python -m pytest tests/test_ui.py tests/test_sympy_judge.py tests/test_ocr.py tests/test_core.py -v` (257/257 pass).
+- **Chạy CLI demo E2E:** `python -m src.core.cli --demo --mock`
 
 ## 3. Bản đồ file/thư mục chính (toàn dự án)
-- `data/problems/` — Ngân hàng 16 đề gốc (`problems_calculus.json`, `problems_algebra.json`), 45 template biến thể Tầng 2/3, 39 ca biên (`edge_cases.json`).
-- `src/sympy_judge/` — Module Pure Python Gói 2:
-  - `safe_parser.py` (`parse_latex_safe`), `judge.py` (`verify_answer`), `variant_gen.py` (`generate_variant`, `instantiate_template`), `README.md`.
-- `src/ocr/` — Module OCR chữ viết tay Gói 3 (`preprocess.py`, `llm_client.py`, `ocr_pipeline.py`, `eval_ocr.py`, `latex_conventions.md`).
-- `tests/test_sympy_judge.py` — Bộ kiểm thử tự động Gói 2 (208 tests).
-- `tests/ocr/` — Bộ kiểm thử và mẫu ảnh/ground truth Gói 3 (44 tests).
-- `requirements.txt`, `.env.example` — Khai báo phụ thuộc và cấu hình mẫu.
+- `data/problems/` — 16 đề gốc (`problems_calculus.json`, `problems_algebra.json`), 45 template biến thể Tầng 2/3, 39 ca biên (`edge_cases.json`).
+- `data/handwritten_samples/` — Ảnh bài giải viết tay mẫu & `ground_truth.csv`.
+- `src/schemas.py` — Hợp đồng Pydantic chung (`subject: "calculus" | "algebra"`, 3 mức `Hieu | ChuaChac | ChuaHieu`).
+- `src/sympy_judge/` — Gói 2: `safe_parser.py`, `judge.py`, `variant_gen.py`.
+- `src/ocr/` — Gói 3: `preprocess.py`, `sympy_validator.py`, `ocr_pipeline.py`, `eval_ocr.py`.
+- `src/core/` — Gói 4: `schema.sql`, `db.py`, `sanitizer.py`, `scoring.py`, `prompts.py`, `engine.py`, `cli.py`.
+- `src/ui/` & `.streamlit/config.toml` — Gói 5: `app.py`, `api_client.py`, `styles.py`, `pages/student_flow.py`, `pages/teacher_dashboard.py`, `README.md`.
+- `scripts/export_ml_csv.py` — Xuất log phiên ẩn danh từ SQLite ra CSV cho Gói 6.
+- `tests/` — `test_sympy_judge.py`, `test_ocr.py`, `test_core.py`, `test_ui.py`.
 
 ## 4. Thư viện & Quyết định kỹ thuật quan trọng (cộng dồn)
-- **Dependency gốc:** `opencv-python-headless`, `numpy`, `Pillow`, `python-dotenv`, `google-genai`, `httpx`, `pydantic`, `pytest`, `sympy`.
-- **Parser LaTeX an toàn (`safe_parser.py`):** Tự viết recursive-descent thuần Python sang SymPy, cấm tuyệt đối `eval`/`exec`, chặn comment `%` trước khi parse (`EDGE_38`), whitelist chặt `\text{DNE}`, giới hạn độ sâu/số mũ và timeout `< 1.5s`.
-- **Trọng tài SymPy (`judge.py`):** Offline 100%, không gọi LLM; hỗ trợ đủ 10 `check_type` (`limit`, `derivative`, `definite_integral`, `antiderivative` bỏ qua `+ C`, `value`, `condition` so sánh tập nghiệm thực tương đương, `matrix`, `vector`, `tuple_values`, `nullspace_basis` kiểm tra cùng hạng & cùng không gian sinh).
-- **Bộ sinh biến thể (`variant_gen.py`):** Lọc `constraints` và rút gọn `answer_template_sympy` qua AST evaluator thuần Python (không dùng `eval`/`exec`), xử lý an toàn `Rational(b, a)` (`CALC_05_V3`) và template cố định `params: {}`.
-- **OCR (`src/ocr/`):** Quy ước LaTeX tại `src/ocr/latex_conventions.md`; `final_answer_latex` không kèm tiền tố vế trái để nối thẳng vào `parse_latex_safe`.
+- **Tách lớp UI chặt (`src/ui/api_client.py`):** Các trang Streamlit chỉ gọi `SocraApiClient`; không viết SQL, không gọi SymPy/LLM/OCR trực tiếp trong UI; hỗ trợ truyền kết quả OCR đã xác nhận qua `ocr_extractor` tránh gọi Vision API 2 lần.
+- **UI/UX học thuật light mode:** Nền sáng `#F8FAFC` / thẻ trắng / navy `#1E3A5F`, font tiếng Việt (`Source Serif 4` + `Be Vietnam Pro`), SVG icons thay emoji, bộ đếm ngược SLA 600s (`st.iframe` + khóa phía server), luôn ghim đề gốc xuyên suốt Tầng 1–3.
+- **An toàn & Xác minh:** Parser SymPy không dùng `eval`/`exec` (`< 1.5s`, chặn `%` `EDGE_38`); Sanitizer chặn prompt injection (`EDGE_36`–`EDGE_39`) và ẩn danh PII; trọng tài phát hiện `EDGE_28` kích hoạt Tầng 3.
 
 ## 5. Mock tạm / Nợ kỹ thuật / Điểm lệch `PLAN.md`
-- `PLAN.md` chưa được đưa vào repo gốc (`main`); hợp đồng Gói 2 đối chiếu trực tiếp từ đặc tả Manager và `data/problems/README.md`.
-- Gói 2 không có mock tạm và không phát sinh lỗi `[NGOÀI AC]` sau phiên QA.
-- Các bước tiếp theo ở Gói 4: xây `sanitizer.py` chặn prompt injection tầng LLM (dùng 4 ca `EDGE_36`–`EDGE_39` và `EDGE_28` `right_answer_wrong_reasoning`), nối `src/ocr` + `src/sympy_judge` vào engine vấn đáp 3 tầng.
+- `PLAN.md` chưa lưu trong repo gốc; đối chiếu theo đặc tả Manager từng Phase và `STATUS.md`.
+- Gói 5 không có mock tạm ở lớp UI; chế độ `LLM_PROVIDER=mock` của Gói 4 và fallback thiếu API key OCR đã kiểm chứng E2E trên trình duyệt (chạy API thật cần bổ sung key vào `.env`).
+- Đã xử lý triệt để cả 2 lỗi `[NGOÀI AC]` từ QA Gói 5 (bố cục bộ lọc 2 hàng + KPI đồng đều ở ~1024px và thay `use_container_width` / `components.v1.html` hết cảnh báo deprecation Streamlit 1.68).

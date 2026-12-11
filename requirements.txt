@@ -12,3 +12,6 @@ openai>=1.40.0
 
 # Testing
 pytest>=8.0.0
+
+# Web UI (Goi 5 Streamlit)
+streamlit>=1.38.0
