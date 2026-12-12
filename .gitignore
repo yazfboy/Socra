@@ -10,3 +10,4 @@ tmp_*/
 *.db-wal
 *.db-shm
 data/ml_sessions_log.csv
+data/uploads/

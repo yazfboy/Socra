@@ -2,7 +2,7 @@
 
 Stages:
 1. select_submit  -> Choose subject & problem (16 real Goi 1 problems), submit LaTeX or handwritten photo
-2. ocr_confirm    -> Review OCR steps/final LaTeX/warnings, edit & confirm before Tier 1
+2. ocr_confirm    -> Compare the OCR reading with the photo, fix it & confirm before Tier 1
 3. exam           -> 3-Tier oral exam (Tier 1 -> Tier 2 -> Tier 3 if triggered) with <= 600s timer
 4. finished       -> Final understanding level, weighted score breakdown, and weakness feedback
 
@@ -17,42 +17,68 @@ from pathlib import Path
 from typing import Any, Optional
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from src.ui.api_client import SocraApiClient
 from src.ui.styles import (
     DIFFICULTY_LABELS,
-    LEVEL_META,
     SUBJECT_LABELS,
+    TIER_LABELS,
+    TOPIC_LABELS,
+    chip,
+    chip_row,
+    format_duration,
     format_math_markdown,
     humanize_flag,
-    render_badge,
-    render_kpi_card,
+    icon_html,
+    inline_math,
+    level_of,
+    level_scale_html,
+    plain_markdown,
+    quote_markdown,
     render_latex_preview,
-    render_level_badge,
     render_live_countdown,
+    render_notice,
     render_page_header,
-    render_stepper,
-    render_sympy_badge,
     sanitize_error_message,
-    svg_icon,
+    score_table_html,
+    scroll_to_top,
+    steps_html,
+    student_feedback,
+    sympy_chip,
 )
 
 SLA_SECONDS = 600
 
+# Rubric score (0-2) -> notice tone
+_RUBRIC_TONES = {2: "hieu", 1: "chuachac", 0: "chuahieu"}
+
+# Flags that explain why Tier 3 was asked, or repeat what a tier's own line says:
+# nothing to revise, so the results page leaves them out.
+_NOT_A_WEAKNESS = {"PRELIMINARY_CHUA_CHAC", "TIER2_SYMPY_PARSE_ERROR", "TIER2_PROMPT_INJECTION"}
+
+_ANSWER_HINTS = {
+    "calculus": "Chỉ gõ kết quả, không gõ f'(x) = ở đầu.",
+    "algebra": "Chỉ gõ kết quả, không gõ det(A) = ở đầu.",
+}
+
+# Examples deliberately differ from every answer in the problem bank.
 _LATEX_HINTS: dict[str, list[tuple[str, str]]] = {
     "calculus": [
-        ("Phân số", r"\frac{1}{2}"),
-        ("Hàm mũ", r"e^{2x}  hoặc  \exp(2)"),
-        ("Logarit tự nhiên", r"\frac{1}{2}\ln 2"),
-        ("Nguyên hàm", r"(x - 1)e^{x} + C"),
-        ("Vô cùng / Không tồn tại", r"+\infty  hoặc  \text{DNE}"),
-        ("Điều kiện hằng số", r"a = 3  hoặc  k = \sqrt{3}"),
+        ("Phân số", r"\frac{3}{4}"),
+        ("Số mũ", r"e^{5x}"),
+        ("Căn bậc hai", r"\sqrt{7}"),
+        ("Logarit tự nhiên", r"3\ln 5"),
+        ("Họ nguyên hàm", r"x^{4} + C"),
+        ("Vô cùng", r"+\infty"),
+        ("Giới hạn không tồn tại", r"\text{DNE}"),
     ],
     "algebra": [
-        ("Điều kiện tham số", r"m \neq 2  hoặc  m \in \mathbb{R} \setminus \{2\}"),
-        ("Cặp / Bộ nghiệm", r"(2, 8)  hoặc  (1, 2, 3)"),
-        ("Ma trận 2x2", r"\begin{pmatrix} 3 & -1 \\ -5 & 2 \end{pmatrix}"),
-        ("Cơ sở không gian nghiệm", r"\{(-2, 1, 0, 0), (-2, 0, -1, 1)\}"),
+        ("Phân số", r"\frac{3}{4}"),
+        ("Điều kiện tham số", r"k \neq 7"),
+        ("Bộ nghiệm, tọa độ", r"(4, 0, -9)"),
+        ("Ma trận", r"\begin{pmatrix} 1 & 0 \\ 6 & 1 \end{pmatrix}"),
+        ("Tập vectơ cơ sở", r"\{(1, 0, 8), (0, 1, 8)\}"),
     ],
 }
 
@@ -67,6 +93,7 @@ def _init_student_state() -> None:
         "sf_user_id": "sv_001",
         "sf_subject": "calculus",
         "sf_problem_id": None,
+        "sf_problem_topic": "",
         "sf_ocr_result": None,        # dict from OcrResult.model_dump()
         "sf_ocr_image_path": None,    # str path on disk
         "sf_ocr_edit_latex": "",
@@ -85,7 +112,7 @@ def _init_student_state() -> None:
         "sf_tier3_triggered": False,
         "sf_tier3_reason": None,
         "sf_ready_to_finish": False,
-        "sf_turn_history": [],        # list of completed turn summaries
+        "sf_turn_history": [],        # list of completed turns, see _submit_turn
         "sf_finish_response": None,   # dict from FinishSessionResponse.model_dump()
     }
     for key, val in defaults.items():
@@ -117,42 +144,6 @@ def _remaining_sla_seconds(started_at_iso: Optional[str]) -> int:
         return SLA_SECONDS
 
 
-def _render_pinned_problem_card(
-    problem_id: str,
-    subject: str,
-    prompt_latex: str,
-    submitted_latex: str = "",
-    initial_sympy: Optional[dict[str, Any]] = None,
-    warnings: Optional[list[str]] = None,
-) -> None:
-    """Always keep the original problem visible throughout Tier 1, Tier 2, and Tier 3 (AC2)."""
-    subj_label = SUBJECT_LABELS.get(subject, subject)
-    with st.container(border=True):
-        st.markdown(
-            f'<div class="socra-eyebrow">{svg_icon("book", "#1E3A5F", 14)} '
-            f'Đề bài gốc đang giữ cố định &middot; {html.escape(problem_id)} ({html.escape(subj_label)})</div>',
-            unsafe_allow_html=True,
-        )
-        st.markdown(format_math_markdown(prompt_latex))
-
-        if submitted_latex or initial_sympy or warnings:
-            with st.expander("Xem bài nộp ban đầu & trạng thái kiểm tra sơ bộ", expanded=False):
-                if submitted_latex:
-                    st.caption("Đáp án LaTeX sinh viên đã nộp:")
-                    render_latex_preview(submitted_latex)
-                    st.code(submitted_latex, language="latex")
-                if initial_sympy:
-                    badge = render_sympy_badge(initial_sympy.get("status", "skipped"))
-                    detail = html.escape(str(initial_sympy.get("detail") or ""))
-                    st.markdown(
-                        f"{badge} <span style='font-size:0.84rem;color:#475569;margin-left:6px;'>{detail}</span>",
-                        unsafe_allow_html=True,
-                    )
-                if warnings:
-                    for flag in warnings:
-                        st.warning(humanize_flag(flag))
-
-
 def _start_exam_session(
     client: SocraApiClient,
     user_id: str,
@@ -164,7 +155,7 @@ def _start_exam_session(
 ) -> None:
     """Call Backend `start_session` via `SocraApiClient` and move into Tier 1."""
     clean_uid = (user_id or "").strip() or "sv_001"
-    with st.spinner("Đang khởi tạo phiên vấn đáp Tầng 1 và lưu bài nộp..."):
+    with st.spinner("Đang lưu bài nộp và chuẩn bị câu hỏi Tầng 1..."):
         resp = client.start_session(
             user_id=clean_uid,
             problem_id=problem["problem_id"],
@@ -179,6 +170,7 @@ def _start_exam_session(
     st.session_state["sf_session_id"] = resp.session_id
     st.session_state["sf_started_at"] = resp.started_at
     st.session_state["sf_problem_id"] = resp.problem_id
+    st.session_state["sf_problem_topic"] = problem.get("topic", "")
     st.session_state["sf_subject"] = resp.subject
     st.session_state["sf_problem_prompt_latex"] = resp.problem_prompt_latex
     st.session_state["sf_submission_mode"] = resp.submission_mode
@@ -186,7 +178,9 @@ def _start_exam_session(
     st.session_state["sf_initial_sympy"] = (
         resp.initial_sympy_result.model_dump() if resp.initial_sympy_result else None
     )
-    st.session_state["sf_start_warnings"] = list(resp.sanitization_warnings or [])
+    # Advice about reading the photo was for the previous page; only new warnings go on.
+    photo_flags = (precomputed_ocr or {}).get("error_flags") or []
+    st.session_state["sf_start_warnings"] = [w for w in resp.sanitization_warnings if w not in photo_flags]
     st.session_state["sf_current_tier"] = resp.current_tier
     st.session_state["sf_tier1_question"] = resp.tier1_question
     st.session_state["sf_active_question_latex"] = resp.tier1_question
@@ -200,843 +194,712 @@ def _start_exam_session(
 
 
 # ---------------------------------------------------------------------------
+# Shared pieces
+# ---------------------------------------------------------------------------
+
+def _feedback_slot() -> DeltaGenerator:
+    """Place for the spinner, warning or error of a click, right above its button.
+
+    Under the button it would fall off a 768px-high screen and the click would look dead.
+    """
+    return st.container()
+
+
+def _flow_steps(current: str) -> list[tuple[str, str]]:
+    """Step circles before the exam. Checking the photo is a step only on the photo route."""
+    if current == "ocr_confirm":
+        return [("Nộp bài", "done"), ("Kiểm tra", "active"), ("Vấn đáp", "pending"), ("Kết quả", "pending")]
+    return [("Nộp bài", "active"), ("Vấn đáp", "pending"), ("Kết quả", "pending")]
+
+
+def _render_statement(prompt_latex: str, key: str) -> None:
+    with st.container(key=f"sc_statement_{key}"):
+        st.markdown(format_math_markdown(prompt_latex))
+
+
+def _render_answer_field(label: str, key: str, hint: str, value: Optional[str] = None) -> str:
+    """Formula input on the left, what the app understood on the right."""
+    col_in, col_out = st.columns(2, gap="medium")
+    with col_in:
+        options = {} if value is None else {"value": value}
+        latex = st.text_input(label, key=key, placeholder=r"Ví dụ: \frac{3}{4}", **options)
+        st.caption(hint)
+    with col_out:
+        st.html('<p class="sc-fieldlabel">Công thức sẽ hiện như sau</p>')
+        render_latex_preview(latex, key=key)
+    return latex or ""
+
+
+def _render_latex_hints(subject: str) -> None:
+    with st.expander("Cách gõ các công thức thường gặp"):
+        rows = "\n".join(
+            f"| {name} | `{code}` | ${code}$ |" for name, code in _LATEX_HINTS.get(subject, [])
+        )
+        st.markdown(f"| Cần viết | Gõ | Hiện ra |\n| --- | --- | --- |\n{rows}")
+
+
+# ---------------------------------------------------------------------------
 # Stage 1: Problem Selection & Submission (LaTeX or Handwritten Image)
 # ---------------------------------------------------------------------------
 
 def _render_stage_select_submit(client: SocraApiClient) -> None:
-    render_stepper(
-        [
-            ("Chọn đề & Nộp bài", "active"),
-            ("Xác nhận OCR", "pending"),
-            ("Vấn đáp Tầng 1", "pending"),
-            ("Biến thể Tầng 2", "pending"),
-            ("Kết quả", "pending"),
-        ]
+    render_page_header(
+        "Chọn đề và nộp bài",
+        "Nộp đáp án trước, rồi trả lời hai đến ba câu hỏi về chính bài đó trong 10 phút.",
+        _flow_steps("select_submit"),
     )
 
-    col_left, col_right = st.columns([1.05, 1.35], gap="large")
-
-    with col_left:
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="socra-eyebrow">{svg_icon("user", "#1E3A5F", 14)} Thông tin bài làm</div>',
-                unsafe_allow_html=True,
-            )
-            user_id = st.text_input(
-                "Mã sinh viên / Định danh phiên",
-                value=st.session_state["sf_user_id"],
-                placeholder="Ví dụ: sv_001 hoặc 20240001",
-                help="Mã sinh viên sẽ được băm một chiều (SHA-256) khi xuất log nghiên cứu.",
-            )
-            st.session_state["sf_user_id"] = user_id
-
+    subjects = list(SUBJECT_LABELS)
+    with st.container(key="sc_toolbar", horizontal=True, vertical_alignment="bottom"):
+        with st.container(key="sc_tabs_subject", width="content"):
             subject = st.radio(
-                "Chọn môn học",
-                options=["calculus", "algebra"],
-                index=0 if st.session_state["sf_subject"] == "calculus" else 1,
-                format_func=lambda s: SUBJECT_LABELS[s],
+                "Môn học",
+                options=subjects,
+                index=subjects.index(st.session_state["sf_subject"]),
+                format_func=SUBJECT_LABELS.__getitem__,
                 horizontal=True,
+                label_visibility="collapsed",
+                key="sf_subject_tabs",
             )
-            st.session_state["sf_subject"] = subject
-
-            problems = client.list_problems(subject=subject)
-            if not problems:
-                st.error("Chưa có ngân hàng đề trong cơ sở dữ liệu. Vui lòng kiểm tra `data/problems/`.")
-                return
-
-            prob_ids = [p["problem_id"] for p in problems]
-            prob_map = {p["problem_id"]: p for p in problems}
-            default_idx = 0
-            if st.session_state.get("sf_problem_id") in prob_ids:
-                default_idx = prob_ids.index(st.session_state["sf_problem_id"])
-
-            selected_pid = st.selectbox(
-                f"Chọn bài toán ({len(problems)} đề có sẵn)",
-                options=prob_ids,
-                index=default_idx,
-                format_func=lambda pid: (
-                    f"{pid} — {prob_map[pid].get('topic', '')} "
-                    f"({DIFFICULTY_LABELS.get(prob_map[pid].get('difficulty', 'medium'), 'Trung bình')})"
-                ),
+        with st.container(key="sc_student_id", width="content"):
+            user_id = st.text_input(
+                "Mã sinh viên",
+                value=st.session_state["sf_user_id"],
+                placeholder="Ví dụ: 20240001",
+                key="sf_user_id_input",
             )
-            st.session_state["sf_problem_id"] = selected_pid
-            problem = prob_map[selected_pid]
+    st.session_state["sf_subject"] = subject
+    st.session_state["sf_user_id"] = user_id
 
-        with st.container(border=True):
-            diff_label = DIFFICULTY_LABELS.get(problem.get("difficulty", "medium"), "Trung bình")
-            badges_html = " ".join(
-                [
-                    render_badge(problem["problem_id"], "#EFF6FF", "#BFDBFE", "#1E3A5F"),
-                    render_badge(SUBJECT_LABELS[problem["subject"]], "#F1F5F9", "#CBD5E1", "#334155"),
-                    render_badge(diff_label, "#F8FAFC", "#CBD5E1", "#475569"),
-                ]
+    problems = {p["problem_id"]: p for p in client.list_problems(subject=subject)}
+    if not problems:
+        st.error("Chưa có đề nào trong cơ sở dữ liệu. Kiểm tra thư mục `data/problems/` rồi tải lại trang.")
+        return
+
+    col_list, col_work = st.columns([1, 2.2], gap="large")
+    with col_list, st.container(key="sc_options"):
+        ids = list(problems)
+        previous = st.session_state.get("sf_problem_id")
+        selected_pid = st.radio(
+            f"Chọn một trong {len(ids)} đề",
+            options=ids,
+            index=ids.index(previous) if previous in ids else 0,
+            format_func=lambda pid: f"**{pid}**  {TOPIC_LABELS.get(problems[pid]['topic'], '')}",
+            captions=[DIFFICULTY_LABELS.get(p["difficulty"], "") for p in problems.values()],
+            key=f"sf_problem_list_{subject}",
+        )
+    st.session_state["sf_problem_id"] = selected_pid
+    problem = problems[selected_pid]
+
+    with col_work:
+        with st.container(key="sc_read_problem"):
+            st.html(
+                f'<div class="sc-titleline"><h2>Đề bài {html.escape(selected_pid)}</h2>'
+                f"<span>{html.escape(TOPIC_LABELS.get(problem['topic'], ''))}</span></div>"
             )
-            st.markdown(badges_html, unsafe_allow_html=True)
-            st.markdown("#### Nội dung đề bài")
-            st.markdown(format_math_markdown(problem["prompt_latex"]))
-            if problem.get("subtopic"):
-                st.caption(f"Chủ đề: {problem['subtopic']}")
+            _render_statement(problem["prompt_latex"], "pick")
 
-    with col_right:
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="socra-eyebrow">{svg_icon("edit", "#1E3A5F", 14)} Phương thức nộp bài</div>',
-                unsafe_allow_html=True,
-            )
-            tab_latex, tab_ocr = st.tabs(["Nhập LaTeX trực tiếp", "Tải ảnh bài làm viết tay (OCR)"])
+        tab_latex, tab_photo = st.tabs(["Nhập đáp án LaTeX", "Tải ảnh viết tay"])
+        with tab_latex:
+            _render_latex_submission(client, user_id, problem)
+        with tab_photo:
+            _render_photo_submission(client, user_id, subject)
 
-            # --- Method A: Direct LaTeX Submission ---
-            with tab_latex:
-                st.caption(
-                    "Nhập đáp án cuối bằng cú pháp LaTeX thuần (không cần tiền tố như `f'(x) =` hay `\\det(A) =`) "
-                    "và tóm tắt ngắn các bước giải nếu có."
+
+def _render_latex_submission(client: SocraApiClient, user_id: str, problem: dict[str, Any]) -> None:
+    latex_input = _render_answer_field(
+        "Đáp án cuối",
+        key="sf_direct_latex_input",
+        hint=_ANSWER_HINTS[problem["subject"]],
+    )
+    reasoning_input = st.text_area(
+        "Cách làm (không bắt buộc)",
+        key="sf_direct_reasoning_input",
+        height=120,
+        placeholder="Tóm tắt các bước bạn đã làm.",
+    )
+    _render_latex_hints(problem["subject"])
+
+    feedback = _feedback_slot()
+    with st.container(key="sc_actions_text", horizontal=True):
+        st.html('<p class="sc-note">Đồng hồ 10 phút chạy ngay khi bạn bấm nút này.</p>')
+        start = st.button("Bắt đầu vấn đáp", type="primary", key="btn_start_text_session")
+
+    if not start:
+        return
+    with feedback:
+        if not (user_id or "").strip():
+            st.warning("Nhập mã sinh viên trước khi bắt đầu.")
+        elif not latex_input.strip():
+            st.warning("Nhập đáp án cuối trước khi bắt đầu.")
+        else:
+            try:
+                _start_exam_session(
+                    client=client,
+                    user_id=user_id,
+                    problem=problem,
+                    submitted_answer_latex=latex_input,
+                    submitted_reasoning=reasoning_input or "",
                 )
-                latex_input = st.text_input(
-                    "Đáp án cuối (LaTeX)",
-                    key="sf_direct_latex_input",
-                    placeholder="Ví dụ: 1  hoặc  \\frac{1}{2}\\ln 2  hoặc  m \\neq 2",
-                )
-                with st.container(border=True):
-                    st.caption("Xem trước công thức (KaTeX):")
-                    render_latex_preview(latex_input)
+                st.rerun()
+            except Exception as exc:
+                st.error(sanitize_error_message(exc))
 
-                reasoning_input = st.text_area(
-                    "Các bước giải / tóm tắt lập luận ban đầu (tùy chọn)",
-                    key="sf_direct_reasoning_input",
-                    height=110,
-                    placeholder="Ví dụ: Khi x -> 0, tử và mẫu đều tiến về 0 (dạng 0/0), áp dụng quy tắc L'Hôpital...",
-                )
 
-                with st.expander("Gợi ý cú pháp LaTeX thường dùng", expanded=False):
-                    for desc, snippet in _LATEX_HINTS.get(subject, []):
-                        st.markdown(f"- **{desc}:** `{snippet}`")
+def _render_photo_submission(client: SocraApiClient, user_id: str, subject: str) -> None:
+    if not client.get_runtime_status()["ocr_api_ready"]:
+        render_notice(
+            "ocr_key",
+            "chuachac",
+            "Chưa có API key để đọc ảnh.",
+            "Ảnh vẫn được lưu làm minh chứng, nhưng bạn sẽ phải tự gõ đáp án ở bước sau.",
+        )
 
-                if st.button(
-                    "Bắt đầu phiên vấn đáp (Tầng 1)",
-                    type="primary",
-                    width="stretch",
-                    key="btn_start_text_session",
-                ):
-                    if not (user_id or "").strip():
-                        st.warning("Vui lòng nhập mã sinh viên trước khi bắt đầu phiên.")
-                    elif not (latex_input or "").strip():
-                        st.warning("Vui lòng nhập đáp án LaTeX trước khi bắt đầu phiên vấn đáp.")
-                    else:
-                        try:
-                            _start_exam_session(
-                                client=client,
-                                user_id=user_id,
-                                problem=problem,
-                                submitted_answer_latex=latex_input,
-                                submitted_reasoning=reasoning_input,
-                            )
-                            st.rerun()
-                        except Exception as exc:
-                            st.error(sanitize_error_message(exc))
+    uploaded = st.file_uploader(
+        "Ảnh bài làm (JPG hoặc PNG)",
+        type=["jpg", "jpeg", "png"],
+        key="sf_ocr_uploader",
+    )
 
-            # --- Method B: Handwritten Photo Upload (OCR) ---
-            with tab_ocr:
-                st.caption(
-                    "Tải ảnh chụp bài giải viết tay rõ nét (JPG/PNG). Hệ thống sẽ đọc tự động các bước giải "
-                    "và cho phép bạn rà soát, chỉnh sửa trước khi vào Tầng 1."
-                )
-                uploaded = st.file_uploader(
-                    "Chọn ảnh bài làm viết tay",
-                    type=["jpg", "jpeg", "png"],
-                    key="sf_ocr_uploader",
-                )
+    sample: Optional[Path] = None
+    samples = {p.name: p for p in client.list_sample_images(subject=subject)}
+    if samples:
+        choice = st.selectbox(
+            "Hoặc dùng ảnh mẫu có sẵn",
+            options=["", *samples],
+            format_func=lambda name: name or "Không dùng ảnh mẫu",
+            key="sf_sample_image_select",
+        )
+        sample = samples.get(choice)
 
-                sample_images = client.list_sample_images(subject=subject)
-                selected_sample: Optional[Path] = None
-                if sample_images:
-                    sample_options = ["(Không dùng ảnh mẫu — tải ảnh riêng ở trên)"] + [
-                        p.name for p in sample_images
-                    ]
-                    chosen_sample_name = st.selectbox(
-                        "Hoặc chọn nhanh ảnh bài làm mẫu có sẵn (phục vụ kiểm thử / Demo)",
-                        options=sample_options,
-                        key="sf_sample_image_select",
-                    )
-                    if chosen_sample_name != sample_options[0]:
-                        selected_sample = next(
-                            (p for p in sample_images if p.name == chosen_sample_name), None
+    preview = uploaded or (str(sample) if sample else None)
+    if preview is not None:
+        with st.container(key="sc_photo"):
+            st.image(preview, width="stretch")
+
+    feedback = _feedback_slot()
+    with st.container(key="sc_actions_photo", horizontal=True):
+        st.html('<p class="sc-note">Bạn sẽ xem lại và sửa bản máy đọc trước khi vào vấn đáp.</p>')
+        read = st.button("Đọc ảnh", type="primary", key="btn_run_ocr")
+
+    if not read:
+        return
+    with feedback:
+        if not (user_id or "").strip():
+            st.warning("Nhập mã sinh viên trước khi đọc ảnh.")
+        elif uploaded is None and sample is None:
+            st.warning("Chọn một ảnh bài làm, hoặc dùng ảnh mẫu, trước khi đọc.")
+        else:
+            try:
+                with st.spinner("Đang đọc ảnh, thường mất 5 đến 15 giây..."):
+                    if uploaded is not None:
+                        ocr_res, saved_path = client.run_ocr_from_bytes(
+                            image_bytes=uploaded.getvalue(),
+                            filename=uploaded.name,
+                            subject=subject,
                         )
-
-                if uploaded is not None:
-                    st.image(uploaded, caption=f"Ảnh đã chọn: {uploaded.name}", width="stretch")
-                elif selected_sample is not None:
-                    st.image(
-                        str(selected_sample),
-                        caption=f"Ảnh mẫu: {selected_sample.name}",
-                        width="stretch",
-                    )
-
-                if st.button(
-                    "Đọc ảnh viết tay (OCR) & Chuyển bước xác nhận",
-                    type="primary",
-                    width="stretch",
-                    key="btn_run_ocr",
-                ):
-                    if not (user_id or "").strip():
-                        st.warning("Vui lòng nhập mã sinh viên trước khi tiếp tục.")
-                    elif uploaded is None and selected_sample is None:
-                        st.warning("Vui lòng tải lên một tệp ảnh bài làm (hoặc chọn ảnh mẫu có sẵn).")
                     else:
-                        try:
-                            with st.spinner("Đang tiền xử lý ảnh và nhận diện bài giải viết tay (OCR)..."):
-                                if uploaded is not None:
-                                    ocr_res, saved_path = client.run_ocr_from_bytes(
-                                        image_bytes=uploaded.getvalue(),
-                                        filename=uploaded.name,
-                                        subject=subject,
-                                    )
-                                else:
-                                    assert selected_sample is not None
-                                    saved_path = selected_sample
-                                    ocr_res = client.run_ocr_preview(
-                                        image_path=selected_sample,
-                                        subject=subject,
-                                    )
+                        saved_path = sample
+                        ocr_res = client.run_ocr_preview(image_path=sample, subject=subject)
 
-                            ocr_dict = ocr_res.model_dump()
-                            steps_text = "\n".join(
-                                f"Bước {s.step_no}: {s.text} {s.latex}".strip()
-                                for s in ocr_res.steps
-                            )
-                            st.session_state["sf_ocr_result"] = ocr_dict
-                            st.session_state["sf_ocr_image_path"] = str(saved_path)
-                            st.session_state["sf_ocr_edit_latex"] = ocr_res.final_answer_latex or ""
-                            st.session_state["sf_ocr_edit_steps"] = steps_text
-                            st.session_state["sf_stage"] = "ocr_confirm"
-                            st.rerun()
-                        except Exception as exc:
-                            st.error(sanitize_error_message(exc))
+                st.session_state["sf_ocr_result"] = ocr_res.model_dump()
+                st.session_state["sf_ocr_image_path"] = str(saved_path)
+                st.session_state["sf_ocr_edit_latex"] = ocr_res.final_answer_latex or ""
+                st.session_state["sf_ocr_edit_steps"] = "\n".join(
+                    f"Bước {s.step_no}: {s.text} {s.latex}".strip() for s in ocr_res.steps
+                )
+                st.session_state["sf_stage"] = "ocr_confirm"
+                st.rerun()
+            except Exception as exc:
+                st.error(sanitize_error_message(exc))
 
 
 # ---------------------------------------------------------------------------
-# Stage 2: OCR Review & Manual Confirmation (AC1)
+# Stage 2: OCR Review & Manual Confirmation
 # ---------------------------------------------------------------------------
 
 def _render_stage_ocr_confirm(client: SocraApiClient) -> None:
-    render_stepper(
-        [
-            ("Chọn đề & Nộp bài", "done"),
-            ("Xác nhận OCR", "active"),
-            ("Vấn đáp Tầng 1", "pending"),
-            ("Biến thể Tầng 2", "pending"),
-            ("Kết quả", "pending"),
-        ]
+    render_page_header(
+        "Kiểm tra bản máy đọc",
+        "So với ảnh và sửa những chỗ sai. Phần bạn xác nhận ở đây là bài nộp chính thức.",
+        _flow_steps("ocr_confirm"),
     )
 
     problem = client.get_problem(st.session_state["sf_problem_id"])
-    ocr_dict: dict[str, Any] = st.session_state.get("sf_ocr_result") or {}
-    img_path = st.session_state.get("sf_ocr_image_path")
-
     if problem is None:
-        st.error("Không tìm thấy thông tin đề bài đã chọn.")
-        if st.button("Quay lại chọn đề"):
+        st.error("Không tìm thấy đề đã chọn. Hãy chọn lại đề.")
+        if st.button("Chọn lại đề"):
             _reset_student_session()
             st.rerun()
         return
 
-    _render_pinned_problem_card(
-        problem_id=problem["problem_id"],
-        subject=problem["subject"],
-        prompt_latex=problem["prompt_latex"],
-    )
+    ocr: dict[str, Any] = st.session_state.get("sf_ocr_result") or {}
+    read_answer = bool((ocr.get("final_answer_latex") or "").strip())
+    flags = [f for f in ocr.get("error_flags") or [] if f != "SYMPY_UNPARSEABLE"]
+    if read_answer and (ocr.get("sympy_unparseable") or "SYMPY_UNPARSEABLE" in (ocr.get("error_flags") or [])):
+        flags.append("SYMPY_UNPARSEABLE")
 
-    error_flags: list[str] = list(ocr_dict.get("error_flags") or [])
-    needs_confirm: bool = bool(ocr_dict.get("needs_manual_confirm", False))
-    sympy_unparseable: bool = bool(ocr_dict.get("sympy_unparseable", False))
-    meta: dict[str, Any] = dict(ocr_dict.get("meta") or {})
-
-    # Clear, actionable alerts for blurry image / manual confirm / SymPy unparseable / missing key
-    if error_flags or needs_confirm or sympy_unparseable:
-        alert_lines = [f"- **{flag}**: {humanize_flag(flag)}" for flag in error_flags]
-        if sympy_unparseable and "SYMPY_UNPARSEABLE" not in error_flags:
-            alert_lines.append(f"- **SYMPY_UNPARSEABLE**: {humanize_flag('SYMPY_UNPARSEABLE')}")
-        if not alert_lines:
-            alert_lines.append("- Hệ thống khuyến nghị sinh viên kiểm tra và xác nhận bản đọc OCR trước khi bắt đầu.")
-        st.warning(
-            "**Cần sinh viên kiểm tra & xác nhận kết quả OCR trước khi vào Tầng 1:**\n\n"
-            + "\n".join(alert_lines)
-        )
+    if flags or ocr.get("needs_manual_confirm"):
+        reasons = [humanize_flag(f) for f in flags] or ["Máy đọc chưa chắc chắn ở vài chỗ."]
+        st.warning("**Cần bạn kiểm tra trước khi vào vấn đáp**\n\n" + "\n".join(f"- {r}" for r in reasons))
     else:
-        st.success(
-            "Máy đã đọc rõ bài làm viết tay và kiểm tra cú pháp LaTeX thành công. "
-            "Vui lòng rà soát nhanh và nhấn xác nhận để bắt đầu Tầng 1."
+        st.success("Máy đọc rõ bài này. Bạn xem lại một lượt rồi xác nhận.")
+
+    col_read, col_write = st.columns([1, 1.25], gap="large")
+    with col_read, st.container(key="sc_read_photo"):
+        st.html(
+            f'<div class="sc-titleline"><h2>Đề bài {html.escape(problem["problem_id"])}</h2>'
+            f"<span>{html.escape(TOPIC_LABELS.get(problem['topic'], ''))}</span></div>"
         )
+        _render_statement(problem["prompt_latex"], "confirm")
+        image_path = st.session_state.get("sf_ocr_image_path")
+        if image_path and Path(image_path).exists():
+            st.image(image_path, width="stretch")
+        else:
+            st.caption("Không mở được ảnh xem trước.")
 
-    col_img, col_edit = st.columns([0.95, 1.35], gap="large")
+    with col_write:
+        _render_ocr_steps(ocr.get("steps") or [])
 
-    with col_img:
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="socra-eyebrow">{svg_icon("camera", "#1E3A5F", 14)} Ảnh bài làm đã tải lên</div>',
-                unsafe_allow_html=True,
-            )
-            if img_path and Path(img_path).exists():
-                st.image(img_path, width="stretch")
-            else:
-                st.info("Không tìm thấy tệp ảnh xem trước.")
+        st.html("<h2>Bài nộp của bạn</h2>")
+        edited_latex = _render_answer_field(
+            "Đáp án cuối",
+            key="sf_ocr_confirm_latex_box",
+            hint="Sửa lại nếu máy đọc nhầm ký hiệu." if read_answer else _ANSWER_HINTS[problem["subject"]],
+            value=st.session_state["sf_ocr_edit_latex"],
+        )
+        edited_steps = st.text_area(
+            "Các bước làm",
+            value=st.session_state["sf_ocr_edit_steps"],
+            height=160,
+            key="sf_ocr_confirm_steps_box",
+        )
+        st.session_state["sf_ocr_edit_latex"] = edited_latex
+        st.session_state["sf_ocr_edit_steps"] = edited_steps
+        _render_latex_hints(problem["subject"])
 
-            # Technical quality indicators
-            m_cols = st.columns(2)
-            blur_val = meta.get("blur_score")
-            conf_val = meta.get("avg_confidence")
-            with m_cols[0]:
-                st.caption(f"Độ sắc nét (blur): **{blur_val if blur_val is not None else 'N/A'}**")
-            with m_cols[1]:
-                conf_pct = f"{float(conf_val) * 100:.0f}%" if conf_val is not None else "N/A"
-                st.caption(f"Độ tin cậy TB: **{conf_pct}**")
+        feedback = _feedback_slot()
+        with st.container(key="sc_actions_confirm", horizontal=True):
+            back = st.button("Chọn ảnh khác", key="btn_back_from_ocr")
+            confirm = st.button("Xác nhận và bắt đầu", type="primary", key="btn_confirm_ocr_start")
+        st.html('<p class="sc-note">Đồng hồ 10 phút chạy ngay khi bạn xác nhận.</p>')
 
-    with col_edit:
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="socra-eyebrow">{svg_icon("clipboard", "#1E3A5F", 14)} Các bước máy đã đọc (OCR)</div>',
-                unsafe_allow_html=True,
-            )
-            steps: list[dict[str, Any]] = list(ocr_dict.get("steps") or [])
-            if steps:
-                for step in steps:
-                    conf = float(step.get("confidence", 0.0))
-                    conf_bg = "#ECFDF5" if conf >= 0.85 else "#FFFBEB"
-                    conf_tx = "#065F46" if conf >= 0.85 else "#92400E"
-                    conf_bd = "#A7F3D0" if conf >= 0.85 else "#FDE68A"
-                    badge = render_badge(f"Độ tin cậy {conf * 100:.0f}%", conf_bg, conf_bd, conf_tx)
-                    st.markdown(
-                        f"**Bước {step.get('step_no', '?')}** &nbsp;{badge}",
-                        unsafe_allow_html=True,
-                    )
-                    if step.get("text"):
-                        st.markdown(step["text"])
-                    if step.get("latex"):
-                        render_latex_preview(step["latex"])
-                    st.divider()
-            else:
-                st.info(
-                    "Chưa trích xuất được bước giải nào từ ảnh (có thể do ảnh quá mờ hoặc thiếu API key OCR). "
-                    "Bạn có thể tự nhập đáp án LaTeX và tóm tắt bước làm ngay bên dưới."
+        if back:
+            st.session_state["sf_stage"] = "select_submit"
+            st.rerun()
+        if not confirm:
+            return
+        with feedback:
+            if not edited_latex.strip():
+                # Sent empty, the backend would fall back to the reading the student just deleted.
+                st.warning("Nhập đáp án cuối trước khi bắt đầu.")
+                return
+            try:
+                _start_exam_session(
+                    client=client,
+                    user_id=st.session_state["sf_user_id"],
+                    problem=problem,
+                    submitted_answer_latex=edited_latex,
+                    submitted_reasoning=edited_steps or "",
+                    image_path=image_path,
+                    precomputed_ocr=ocr,
                 )
+                st.rerun()
+            except Exception as exc:
+                st.error(sanitize_error_message(exc))
 
-            st.markdown("#### Chỉnh sửa & Xác nhận trước khi bắt đầu Tầng 1")
-            edited_latex = st.text_input(
-                "Đáp án cuối (LaTeX — có thể chỉnh sửa nếu máy đọc nhầm)",
-                value=st.session_state["sf_ocr_edit_latex"],
-                key="sf_ocr_confirm_latex_box",
-                placeholder="Nhập hoặc sửa đáp án LaTeX chuẩn...",
+
+def _render_ocr_steps(steps: list[dict[str, Any]]) -> None:
+    st.html("<h2>Máy đọc được</h2>")
+    if not steps:
+        st.markdown("Chưa đọc được bước nào từ ảnh. Bạn tự gõ đáp án và các bước làm ở phần dưới.")
+        return
+    for step in steps:
+        number = step.get("step_no", "?")
+        confidence = float(step.get("confidence", 0.0))
+        sure = confidence >= 0.85
+        verdict = "Đọc rõ" if sure else "Nên kiểm tra lại"
+        line = [plain_markdown(step.get("text") or ""), inline_math(step.get("latex") or "")]
+        with st.container(key=f"sc_step_{number}"):
+            st.html(
+                f'<div class="sc-titleline"><p class="sc-subhead">Bước {html.escape(str(number))}</p>'
+                f"{chip(f'{verdict}, {confidence * 100:.0f}%', 'hieu' if sure else 'chuachac')}</div>"
             )
-            st.session_state["sf_ocr_edit_latex"] = edited_latex
-
-            with st.container(border=True):
-                st.caption("Xem trước đáp án LaTeX sau khi chỉnh sửa:")
-                render_latex_preview(edited_latex)
-
-            edited_steps = st.text_area(
-                "Nội dung các bước giải đã xác nhận",
-                value=st.session_state["sf_ocr_edit_steps"],
-                height=120,
-                key="sf_ocr_confirm_steps_box",
-            )
-            st.session_state["sf_ocr_edit_steps"] = edited_steps
-
-            btn_col1, btn_col2 = st.columns([1.4, 1.0])
-            with btn_col1:
-                if st.button(
-                    "Xác nhận bản đọc & Bắt đầu Tầng 1",
-                    type="primary",
-                    width="stretch",
-                    key="btn_confirm_ocr_start",
-                ):
-                    try:
-                        _start_exam_session(
-                            client=client,
-                            user_id=st.session_state["sf_user_id"],
-                            problem=problem,
-                            submitted_answer_latex=edited_latex,
-                            submitted_reasoning=edited_steps,
-                            image_path=img_path,
-                            precomputed_ocr=ocr_dict,
-                        )
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(sanitize_error_message(exc))
-            with btn_col2:
-                if st.button(
-                    "Tải lại ảnh khác / Đổi đề",
-                    width="stretch",
-                    key="btn_back_from_ocr",
-                ):
-                    st.session_state["sf_stage"] = "select_submit"
-                    st.rerun()
+            st.markdown("&ensp;".join(filter(None, line)))
 
 
 # ---------------------------------------------------------------------------
-# Stage 3: 3-Tier Oral Examination with Live <= 600s Countdown (AC2)
+# Stage 3: 3-Tier Oral Examination with Live <= 600s Countdown
 # ---------------------------------------------------------------------------
 
-def _render_completed_turn_card(turn: dict[str, Any]) -> None:
-    tier = turn["tier"]
-    title_map = {
-        1: "Tầng 1 — Giải thích khái niệm & điều kiện áp dụng",
-        2: "Tầng 2 — Biến thể kiểm tra hiểu sâu",
-        3: "Tầng 3 — Câu hỏi đào sâu xác minh",
-    }
-    with st.container(border=True):
-        header_badges: list[str] = [
-            render_badge(f"Đã hoàn thành Tầng {tier}", "#ECFDF5", "#A7F3D0", "#065F46", "check")
-        ]
-        if tier in (2, 3):
-            header_badges.append(render_sympy_badge(turn.get("sympy_status", "skipped")))
-        rubric_score = turn.get("rubric_score")
-        if rubric_score is not None:
-            header_badges.append(
-                render_badge(f"Rubric: {rubric_score}/2", "#EFF6FF", "#BFDBFE", "#1E3A5F")
+def _submit_turn(client: SocraApiClient, answer_latex: str, reasoning: str, spinner: str) -> None:
+    """Send the active tier's answer and record the outcome in one step.
+
+    A second click reruns the script and cuts this run at its next Streamlit
+    call, which includes writing to `st.session_state`. The history list is
+    therefore fetched first and appended to straight after the backend returns,
+    so a saved turn is never lost and the next run moves on from it.
+    """
+    tier = int(st.session_state["sf_current_tier"])
+    question = st.session_state["sf_active_question_latex"]
+    variant = st.session_state.get("sf_active_variant") or {}
+    session_id = st.session_state["sf_session_id"]
+    history: list[dict[str, Any]] = st.session_state["sf_turn_history"]
+
+    try:
+        with st.spinner(spinner):
+            resp = client.submit_answer(
+                session_id=session_id,
+                answer_latex=answer_latex.strip(),
+                reasoning_text=reasoning.strip(),
             )
-        st.markdown(
-            f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:0.4rem;">'
-            f'<strong>{html.escape(title_map.get(tier, f"Tầng {tier}"))}</strong>'
-            f'<div style="display:flex;gap:6px;flex-wrap:wrap;">{"".join(header_badges)}</div></div>',
-            unsafe_allow_html=True,
-        )
-
-        if turn.get("question_latex"):
-            st.caption("Câu hỏi:")
-            st.markdown(format_math_markdown(turn["question_latex"]))
-
-        if turn.get("student_answer_latex"):
-            st.caption("Đáp án LaTeX sinh viên đã nộp:")
-            render_latex_preview(turn["student_answer_latex"])
-
-        if turn.get("student_reasoning"):
-            st.caption("Giải thích của sinh viên:")
-            st.markdown(f"> {turn['student_reasoning']}")
-
-        if turn.get("feedback"):
-            st.info(f"**Nhận xét hệ thống:** {turn['feedback']}")
-
-        if turn.get("injection_flagged"):
-            st.error(
-                "Hệ thống phát hiện dấu hiệu chèn lệnh (Prompt Injection) trong lượt trả lời này và đã gắn cờ kiểm soát."
+            history.append(
+                {
+                    "tier": tier,
+                    "question_latex": question,
+                    "variant_id": variant.get("template_id", ""),
+                    "expected_answer_latex": variant.get("expected_answer_latex", ""),
+                    "student_answer_latex": answer_latex.strip(),
+                    "student_reasoning": reasoning.strip(),
+                    "sympy_status": resp.sympy_result.status,
+                    "sympy_detail": resp.sympy_result.detail,
+                    "rubric_score": resp.rubric_eval.score,
+                    "reasoning_valid": resp.rubric_eval.reasoning_valid,
+                    "feedback": resp.rubric_eval.feedback,
+                    "injection_flagged": resp.sanitize_result.is_injection,
+                    "tier3_triggered": resp.tier3_triggered,
+                    "tier3_reason": resp.tier3_reason,
+                    "next_tier": resp.next_tier,
+                    "next_question_latex": resp.next_question_latex or "",
+                    "next_variant": resp.next_variant.model_dump() if resp.next_variant else None,
+                    "ready_to_finish": bool(resp.ready_to_finish),
+                }
             )
+    except Exception as exc:
+        st.error(sanitize_error_message(exc))
+        return
+    st.rerun()
 
-        if turn.get("tier3_triggered") and tier == 2:
-            reasons = [r.strip() for r in str(turn.get("tier3_reason") or "").split(",") if r.strip()]
-            reason_lines = "\n".join(f"- {humanize_flag(r)}" for r in reasons) or "- Cần kiểm tra bổ sung ở Tầng 3."
-            st.warning(f"**Kích hoạt Tầng 3 (Đào sâu):**\n\n{reason_lines}")
+
+def _advance_from_history() -> None:
+    """Set the active tier, question and lock from the last recorded turn."""
+    history: list[dict[str, Any]] = st.session_state["sf_turn_history"]
+    if not history:
+        return
+    last = history[-1]
+    if last["tier3_triggered"]:
+        st.session_state["sf_tier3_triggered"] = True
+        st.session_state["sf_tier3_reason"] = last["tier3_reason"]
+    st.session_state["sf_ready_to_finish"] = last["ready_to_finish"]
+    if not last["ready_to_finish"]:
+        st.session_state["sf_current_tier"] = last["next_tier"] or last["tier"] + 1
+        st.session_state["sf_active_question_latex"] = last["next_question_latex"]
+        st.session_state["sf_active_variant"] = last["next_variant"]
+
+
+def _lock_when_time_is_up(remaining_s: int) -> None:
+    """Rerun the page just after 0:00 so the form locks without waiting for a click."""
+
+    @st.fragment(run_every=remaining_s + 1)
+    def check() -> None:
+        if _remaining_sla_seconds(st.session_state.get("sf_started_at")) <= 0:
+            st.rerun()
+
+    check()
 
 
 def _render_stage_exam(client: SocraApiClient) -> None:
-    session_id: str = st.session_state["sf_session_id"]
-    current_tier: int = int(st.session_state["sf_current_tier"])
-    tier3_triggered: bool = bool(st.session_state["sf_tier3_triggered"])
-    ready_to_finish: bool = bool(st.session_state["sf_ready_to_finish"])
-    started_at: str = st.session_state.get("sf_started_at") or ""
+    _advance_from_history()
+    current_tier = int(st.session_state["sf_current_tier"])
+    ready_to_finish = bool(st.session_state["sf_ready_to_finish"])
+    remaining_s = _remaining_sla_seconds(st.session_state.get("sf_started_at"))
+    locked = ready_to_finish or remaining_s <= 0
 
-    remaining_s = _remaining_sla_seconds(started_at)
-    time_expired = remaining_s <= 0
+    _render_exam_bar(current_tier, ready_to_finish, locked)
 
-    # Dynamic stepper: Tier 3 step ONLY appears when backend triggered Tier 3 (AC2)
-    step_items: list[tuple[str, str]] = [
-        ("Nộp bài", "done"),
-        ("Tầng 1 (Giải thích)", "active" if (current_tier == 1 and not ready_to_finish) else "done"),
+    with st.container(key="sc_exam_body"):
+        col_main, col_aside = st.columns([1.75, 1], gap="large")
+        with col_aside:
+            _render_reference_aside()
+        with col_main:
+            if locked:
+                _render_locked(client, finished=ready_to_finish)
+            elif current_tier == 1:
+                _render_tier1_form(client)
+            else:
+                _render_variant_form(client, current_tier)
+
+    if not locked:
+        _lock_when_time_is_up(remaining_s)
+
+
+def _render_exam_bar(current_tier: int, ready_to_finish: bool, locked: bool) -> None:
+    """Sticky bar: which problem, which tier, how much time."""
+    # Tier 3 appears only after the backend has triggered it.
+    tiers = [1, 2, 3] if st.session_state["sf_tier3_triggered"] else [1, 2]
+    steps = [
         (
-            "Tầng 2 (Biến thể)",
-            "done"
-            if (current_tier > 2 or (current_tier == 2 and ready_to_finish))
-            else ("active" if current_tier == 2 else "pending"),
-        ),
+            f"Tầng {t}",
+            "done" if t < current_tier or ready_to_finish else "active" if t == current_tier else "pending",
+        )
+        for t in tiers
     ]
-    if tier3_triggered:
-        step_items.append(
-            (
-                "Tầng 3 (Đào sâu)",
-                "done" if (current_tier == 3 and ready_to_finish) else "active",
-            )
+    topic = TOPIC_LABELS.get(st.session_state.get("sf_problem_topic", ""), "")
+    subject = SUBJECT_LABELS.get(st.session_state["sf_subject"], "")
+    with st.container(key="sc_exambar", horizontal=True, vertical_alignment="center"):
+        st.html(
+            f'<div class="sc-exambar"><h1>{html.escape(st.session_state["sf_problem_id"])}'
+            f"<small>{html.escape(', '.join(filter(None, [topic, subject])))}</small></h1>"
+            f"{steps_html(steps, 'Các tầng vấn đáp')}</div>"
         )
-    step_items.append(("Kết quả", "active" if ready_to_finish else "pending"))
-
-    top_left, top_right = st.columns([1.85, 1.0], gap="medium")
-    with top_left:
-        render_stepper(step_items)
-    with top_right:
         render_live_countdown(
-            started_at_iso=started_at,
+            started_at_iso=st.session_state.get("sf_started_at") or "",
             total_seconds=SLA_SECONDS,
-            stopped=ready_to_finish or time_expired,
+            stopped=locked,
         )
 
-    # Pinned original problem card — ALWAYS visible in Tier 1, Tier 2, AND Tier 3 (AC2)
-    _render_pinned_problem_card(
-        problem_id=st.session_state["sf_problem_id"],
-        subject=st.session_state["sf_subject"],
-        prompt_latex=st.session_state["sf_problem_prompt_latex"],
-        submitted_latex=st.session_state.get("sf_submitted_latex", ""),
-        initial_sympy=st.session_state.get("sf_initial_sympy"),
-        warnings=st.session_state.get("sf_start_warnings"),
+
+def _render_original_problem() -> None:
+    with st.container(key="sc_pinned"):
+        st.html("<h2>Đề gốc</h2>")
+        _render_statement(st.session_state["sf_problem_prompt_latex"], "aside")
+
+
+def _render_reference_aside() -> None:
+    """Original problem, always visible in every tier, then what was submitted so far.
+
+    On a narrow screen theme.css moves the recap below the question.
+    """
+    with st.container(key="sc_read_aside"):
+        _render_original_problem()
+        with st.container(key="sc_recap"):
+            st.divider()
+            st.html('<p class="sc-subhead">Đáp án bạn đã nộp</p>')
+            st.markdown(inline_math(st.session_state.get("sf_submitted_latex", "")) or "Chưa nhập đáp án.")
+            initial = st.session_state.get("sf_initial_sympy")
+            if initial:
+                st.html(chip_row([sympy_chip(initial.get("status", "skipped"))]))
+            for flag in st.session_state.get("sf_start_warnings") or []:
+                st.caption(humanize_flag(flag))
+
+            history = st.session_state["sf_turn_history"]
+            if history:
+                st.divider()
+                st.html('<p class="sc-subhead">Câu đã trả lời</p>')
+            for turn in history:
+                with st.expander(f"Tầng {turn['tier']}, {turn['rubric_score']}/2 điểm"):
+                    _render_turn(turn, reveal=False)
+
+
+def _render_turn(turn: dict[str, Any], reveal: bool) -> None:
+    """One answered question. `reveal` adds the correct answer (results page only)."""
+    st.markdown(format_math_markdown(turn["question_latex"]))
+    if turn["student_answer_latex"]:
+        st.html('<p class="sc-subhead">Đáp án của bạn</p>')
+        st.markdown(inline_math(turn["student_answer_latex"]))
+        st.html(chip_row([sympy_chip(turn["sympy_status"])]))
+        if reveal and turn["sympy_status"] != "correct" and turn["expected_answer_latex"]:
+            st.html('<p class="sc-subhead">Đáp án đúng</p>')
+            st.markdown(inline_math(turn["expected_answer_latex"]))
+    if turn["student_reasoning"]:
+        st.html('<p class="sc-subhead">Giải thích của bạn</p>')
+        st.markdown(quote_markdown(turn["student_reasoning"]))
+    if turn["feedback"]:
+        st.html('<p class="sc-subhead">Nhận xét</p>')
+        st.markdown(plain_markdown(student_feedback(turn["feedback"])))
+
+
+def _render_last_outcome() -> None:
+    """Short result of the tier just answered, above the next question."""
+    history = st.session_state["sf_turn_history"]
+    if not history:
+        return
+    turn = history[-1]
+    if turn["tier"] == 2 and turn["tier3_triggered"]:
+        reasons = [r.strip() for r in str(turn["tier3_reason"] or "").split(",") if r.strip()]
+        render_notice(
+            "t2", "chuachac", "Cần thêm một câu ở Tầng 3 để kết luận.",
+            items=[humanize_flag(r) for r in reasons],
+        )
+    else:
+        score = int(turn["rubric_score"] or 0)
+        render_notice(
+            f"t{turn['tier']}", _RUBRIC_TONES.get(score, "info"), f"Tầng {turn['tier']} được {score}/2 điểm.",
+            plain_markdown(student_feedback(turn["feedback"])),
+        )
+
+
+def _render_question(tier: int) -> None:
+    st.html(f'<p class="sc-tierlabel">Tầng {tier}: {TIER_LABELS[tier].lower()}</p>')
+    with st.container(key=f"sc_question_t{tier}"):
+        st.markdown(format_math_markdown(st.session_state["sf_active_question_latex"]))
+
+
+def _render_tier1_form(client: SocraApiClient) -> None:
+    session_id = st.session_state["sf_session_id"]
+    _render_question(1)
+    answer = st.text_area(
+        "Câu trả lời của bạn",
+        key=f"sf_t1_input_{session_id}",
+        height=200,
+        placeholder="Nêu điều kiện áp dụng và vì sao từng bước biến đổi hợp lệ.",
     )
-
-    # Completed turns history
-    for completed_turn in st.session_state.get("sf_turn_history", []):
-        _render_completed_turn_card(completed_turn)
-
-    # Locked completion state (when Backend returns ready_to_finish=True OR SLA expired)
-    if ready_to_finish or time_expired:
-        with st.container(border=True):
-            if time_expired and not ready_to_finish:
-                st.error(
-                    "Đã hết thời lượng 10 phút (600 giây) cho phiên vấn đáp này. "
-                    "Hệ thống đã khóa nộp thêm câu trả lời để đảm bảo SLA."
-                )
-            else:
-                st.success(
-                    "Bạn đã hoàn thành toàn bộ các lượt hỏi đáp của phiên. "
-                    "Ô nộp bài đã được khóa — nhấn nút bên dưới để chốt kết quả và xem nhận xét chi tiết."
-                )
-
-            if st.button(
-                "Hoàn tất phiên & Xem kết quả đánh giá",
-                type="primary",
-                width="stretch",
-                key="btn_finish_session",
-            ):
-                try:
-                    with st.spinner("Đang tổng hợp điểm số đa tầng và lưu hồ sơ đánh giá..."):
-                        fin = client.finish_session(session_id=session_id)
-                    st.session_state["sf_finish_response"] = fin.model_dump()
-                    st.session_state["sf_stage"] = "finished"
-                    st.rerun()
-                except Exception as exc:
-                    st.error(sanitize_error_message(exc))
+    feedback = _feedback_slot()
+    with st.container(key="sc_actions_tier1", horizontal=True):
+        st.html('<p class="sc-note">Viết bằng lời của bạn. Công thức đặt giữa hai dấu $.</p>')
+        send = st.button("Gửi câu trả lời", type="primary", key="btn_submit_tier1")
+    if not send:
         return
+    with feedback:
+        if not (answer or "").strip():
+            st.warning("Viết câu trả lời trước khi gửi.")
+        else:
+            _submit_turn(client, "", answer, "Đang chấm Tầng 1 và tạo bài biến thể...")
 
-    # ------------------------------------------------------------------
-    # Active Tier 1 Form
-    # ------------------------------------------------------------------
-    if current_tier == 1:
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="socra-eyebrow">{svg_icon("layers", "#1E3A5F", 14)} '
-                f'Tầng 1 &middot; Kiểm tra hiểu bản chất bước giải</div>',
-                unsafe_allow_html=True,
-            )
-            st.markdown(f"#### {format_math_markdown(st.session_state['sf_tier1_question'])}")
-            st.caption(
-                "Hãy giải thích ngắn gọn bằng lời của bạn: điều kiện áp dụng định lý/quy tắc là gì và vì sao bước biến đổi đó hợp lệ."
-            )
 
-            t1_reasoning = st.text_area(
-                "Câu trả lời giải thích (Tầng 1)",
-                key=f"sf_t1_input_{session_id}",
-                height=140,
-                placeholder="Trình bày cơ sở toán học, điều kiện áp dụng và ý nghĩa các bước giải...",
-            )
-
-            if st.button(
-                "Gửi giải thích Tầng 1",
-                type="primary",
-                width="stretch",
-                key="btn_submit_tier1",
-            ):
-                if not (t1_reasoning or "").strip():
-                    st.warning("Vui lòng nhập câu trả lời giải thích trước khi gửi.")
-                else:
-                    try:
-                        with st.spinner("Đang chấm rubric Tầng 1 và sinh bài biến thể Tầng 2 bằng SymPy..."):
-                            r1 = client.submit_answer(
-                                session_id=session_id,
-                                reasoning_text=t1_reasoning.strip(),
-                            )
-                        st.session_state["sf_turn_history"].append(
-                            {
-                                "tier": 1,
-                                "question_latex": st.session_state["sf_tier1_question"],
-                                "student_answer_latex": "",
-                                "student_reasoning": t1_reasoning.strip(),
-                                "sympy_status": r1.sympy_result.status,
-                                "sympy_detail": r1.sympy_result.detail,
-                                "rubric_score": r1.rubric_eval.score,
-                                "reasoning_valid": r1.rubric_eval.reasoning_valid,
-                                "feedback": r1.rubric_eval.feedback,
-                                "injection_flagged": r1.sanitize_result.is_injection,
-                                "tier3_triggered": False,
-                            }
-                        )
-                        st.session_state["sf_current_tier"] = r1.next_tier or 2
-                        st.session_state["sf_active_question_latex"] = r1.next_question_latex or ""
-                        st.session_state["sf_active_variant"] = (
-                            r1.next_variant.model_dump() if r1.next_variant else None
-                        )
-                        st.session_state["sf_ready_to_finish"] = bool(r1.ready_to_finish)
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(sanitize_error_message(exc))
+def _render_variant_form(client: SocraApiClient, tier: int) -> None:
+    session_id = st.session_state["sf_session_id"]
+    _render_last_outcome()
+    _render_question(tier)
+    answer = _render_answer_field(
+        "Đáp án cuối",
+        key=f"sf_t{tier}_latex_{session_id}",
+        hint=_ANSWER_HINTS[st.session_state["sf_subject"]],
+    )
+    reasoning = st.text_area(
+        "Giải thích cách làm",
+        key=f"sf_t{tier}_reason_{session_id}",
+        height=140,
+        placeholder="Nêu quy tắc hoặc tính chất bạn đã dùng ở từng bước.",
+    )
+    _render_latex_hints(st.session_state["sf_subject"])
+    feedback = _feedback_slot()
+    with st.container(key=f"sc_actions_tier{tier}", horizontal=True):
+        st.html('<p class="sc-note">Phần giải thích được chấm cùng với đáp án.</p>')
+        send = st.button("Gửi câu trả lời", type="primary", key=f"btn_submit_tier{tier}")
+    if not send:
         return
+    with feedback:
+        if not answer.strip():
+            st.warning("Nhập đáp án cuối trước khi gửi.")
+        else:
+            _submit_turn(client, answer, reasoning or "", f"Đang kiểm tra đáp án và lập luận Tầng {tier}...")
 
-    # ------------------------------------------------------------------
-    # Active Tier 2 or Tier 3 Variant Form
-    # ------------------------------------------------------------------
-    is_tier3 = current_tier == 3
-    variant = st.session_state.get("sf_active_variant") or {}
-    variant_id = variant.get("template_id", "")
-    change_type = variant.get("change_type", "")
 
-    with st.container(border=True):
-        tier_color = "#B45309" if is_tier3 else "#1E3A5F"
-        tier_eyebrow = (
-            f"Tầng 3 (Đào sâu xác minh) · Biến thể {variant_id}"
-            if is_tier3
-            else f"Tầng 2 (Kiểm tra biến thể) · Biến thể {variant_id}"
+def _render_locked(client: SocraApiClient, finished: bool) -> None:
+    """Answers are closed (all tiers done, or time is up); only finishing is left."""
+    if finished:
+        icon, title = "check", "Bạn đã trả lời xong"
+        text = "Bài đã khóa. Xem kết quả để biết mức độ hiểu và phần cần ôn lại."
+    else:
+        icon, title = "clock", "Đã hết 10 phút"
+        text = "Bài đã khóa nên không gửi thêm được. Những câu bạn đã gửi vẫn được chấm."
+    with st.container(key="sc_lockcard"):
+        st.html(
+            f'<div class="sc-lock">{icon_html(icon, "var(--sc-blue)", 44)}<h2>{title}</h2><p>{text}</p></div>'
         )
-        st.markdown(
-            f'<div class="socra-eyebrow" style="color:{tier_color};">'
-            f'{svg_icon("layers", tier_color, 14)} {html.escape(tier_eyebrow)}</div>',
-            unsafe_allow_html=True,
-        )
-
-        if change_type:
-            st.markdown(
-                render_badge(f"Dạng biến thể: {change_type}", "#F8FAFC", "#CBD5E1", "#475569"),
-                unsafe_allow_html=True,
-            )
-
-        st.markdown(format_math_markdown(st.session_state.get("sf_active_question_latex", "")))
-
-        ans_latex = st.text_input(
-            f"Đáp án cuối Tầng {current_tier} (LaTeX)",
-            key=f"sf_t{current_tier}_latex_{session_id}",
-            placeholder="Nhập đáp án LaTeX thuần (ví dụ: 3, \\frac{9}{2}, (2, 8), m \\neq 5, \\text{DNE})",
-        )
-        with st.container(border=True):
-            st.caption("Xem trước đáp án LaTeX (KaTeX):")
-            render_latex_preview(ans_latex)
-
-        ans_reasoning = st.text_area(
-            f"Giải thích cách làm Tầng {current_tier} (khuyến nghị nêu rõ quy tắc / tính chất đã dùng)",
-            key=f"sf_t{current_tier}_reason_{session_id}",
-            height=115,
-            placeholder="Nêu ngắn gọn các bước biến đổi và tính chất toán học bạn áp dụng...",
-        )
-
-        btn_label = "Gửi bài làm Tầng 3" if is_tier3 else "Gửi bài làm Tầng 2"
-        if st.button(
-            btn_label,
-            type="primary",
-            width="stretch",
-            key=f"btn_submit_tier{current_tier}",
-        ):
-            if not (ans_latex or "").strip():
-                st.warning("Vui lòng nhập đáp án LaTeX trước khi gửi.")
-            else:
-                spinner_msg = (
-                    "Đang kiểm chứng SymPy và thẩm định lập luận Tầng 3..."
-                    if is_tier3
-                    else "Đang kiểm chứng SymPy và thẩm định lập luận Tầng 2..."
-                )
-                try:
-                    with st.spinner(spinner_msg):
-                        resp = client.submit_answer(
-                            session_id=session_id,
-                            answer_latex=ans_latex.strip(),
-                            reasoning_text=ans_reasoning.strip(),
-                        )
-
-                    st.session_state["sf_turn_history"].append(
-                        {
-                            "tier": current_tier,
-                            "question_latex": st.session_state.get("sf_active_question_latex", ""),
-                            "variant_id": variant_id,
-                            "student_answer_latex": ans_latex.strip(),
-                            "student_reasoning": ans_reasoning.strip(),
-                            "sympy_status": resp.sympy_result.status,
-                            "sympy_detail": resp.sympy_result.detail,
-                            "rubric_score": resp.rubric_eval.score,
-                            "reasoning_valid": resp.rubric_eval.reasoning_valid,
-                            "feedback": resp.rubric_eval.feedback,
-                            "injection_flagged": resp.sanitize_result.is_injection,
-                            "tier3_triggered": resp.tier3_triggered,
-                            "tier3_reason": resp.tier3_reason,
-                        }
-                    )
-
-                    if resp.tier3_triggered:
-                        st.session_state["sf_tier3_triggered"] = True
-                        st.session_state["sf_tier3_reason"] = resp.tier3_reason
-
-                    st.session_state["sf_ready_to_finish"] = bool(resp.ready_to_finish)
-
-                    if resp.next_tier is not None and not resp.ready_to_finish:
-                        st.session_state["sf_current_tier"] = resp.next_tier
-                        st.session_state["sf_active_question_latex"] = resp.next_question_latex or ""
-                        st.session_state["sf_active_variant"] = (
-                            resp.next_variant.model_dump() if resp.next_variant else None
-                        )
-                    st.rerun()
-                except Exception as exc:
-                    st.error(sanitize_error_message(exc))
+        feedback = _feedback_slot()
+        if not st.button("Xem kết quả", type="primary", key="btn_finish_session"):
+            return
+        with feedback:
+            try:
+                with st.spinner("Đang tổng hợp điểm..."):
+                    fin = client.finish_session(session_id=st.session_state["sf_session_id"])
+                st.session_state["sf_finish_response"] = fin.model_dump()
+                st.session_state["sf_stage"] = "finished"
+                st.rerun()
+            except Exception as exc:
+                st.error(sanitize_error_message(exc))
 
 
 # ---------------------------------------------------------------------------
-# Stage 4: Final Feedback & Weakness Summary (AC3)
+# Stage 4: Final Feedback & Weakness Summary
 # ---------------------------------------------------------------------------
+
+def _collect_weaknesses(fin: dict[str, Any], breakdown: dict[str, Any], turns: list[dict[str, Any]]) -> list[str]:
+    """Markdown bullets: what to review, most general first."""
+    flags = breakdown.get("contradiction_flags") or []
+    items = [humanize_flag(flag) for flag in flags if flag not in _NOT_A_WEAKNESS]
+    for turn in turns:
+        tier, feedback = turn["tier"], plain_markdown(student_feedback(turn["feedback"] or ""))
+        if tier == 1:
+            if int(turn["rubric_score"] or 0) < 2:
+                items.append(f"**Tầng 1:** {feedback or 'Cần nêu đủ điều kiện áp dụng.'}")
+        elif turn["sympy_status"] == "wrong":
+            items.append(f"**Tầng {tier}:** Đáp án chưa đúng. Đáp án đúng là {inline_math(turn['expected_answer_latex'])}.")
+        elif turn["sympy_status"] == "parse_error":
+            items.append(f"**Tầng {tier}:** Đáp án sai cú pháp LaTeX nên không chấm được.")
+        elif turn["reasoning_valid"] is False:
+            items.append(f"**Tầng {tier}:** {feedback or 'Lập luận có lỗi bản chất.'}")
+    # Time can run out before every scored tier is answered.
+    answered = {f"tier{turn['tier']}" for turn in turns}
+    for name in breakdown.get("weights") or {}:
+        if name not in answered:
+            items.append(f"**Tầng {name.removeprefix('tier')}:** Bạn chưa trả lời nên được 0 điểm.")
+    injections = int(fin.get("injection_count") or 0)
+    if injections:
+        items.append(f"Có {injections} câu trả lời bị từ chối vì chứa nội dung ra lệnh cho máy chấm.")
+    return list(dict.fromkeys(items))
+
 
 def _render_stage_finished(client: SocraApiClient) -> None:
     fin: dict[str, Any] = st.session_state.get("sf_finish_response") or {}
     if not fin:
-        st.warning("Chưa có dữ liệu kết quả phiên.")
-        if st.button("Bắt đầu phiên mới", type="primary"):
+        st.warning("Chưa có kết quả của phiên nào.")
+        if st.button("Làm bài mới", type="primary"):
             _reset_student_session()
             st.rerun()
         return
 
     breakdown: dict[str, Any] = fin.get("score_breakdown") or {}
-    level: str = breakdown.get("level", "ChuaHieu")
-    meta = LEVEL_META.get(level, LEVEL_META["ChuaHieu"])
-    final_score = float(breakdown.get("final_score", 0.0))
-    tier3_triggered = bool(breakdown.get("tier3_triggered", False))
+    level = breakdown.get("level", "ChuaHieu")
+    meta = level_of(level)
+    turns: list[dict[str, Any]] = st.session_state["sf_turn_history"]
+    flags = breakdown.get("contradiction_flags") or []
 
-    step_items = [
-        ("Nộp bài", "done"),
-        ("Tầng 1", "done"),
-        ("Tầng 2", "done"),
-    ]
-    if tier3_triggered:
-        step_items.append(("Tầng 3", "done"))
-    step_items.append(("Kết quả", "done"))
-    render_stepper(step_items)
-
-    # Prominent Result Banner
-    duration_s = float(fin.get("total_duration_ms", 0.0)) / 1000.0
-    sla_text = (
-        f"Hoàn tất trong {duration_s:.1f}s (Đạt SLA <= 600s)"
-        if fin.get("within_sla_10min", True)
-        else f"Thời lượng {duration_s:.1f}s (Vượt mốc 600s)"
-    )
-    st.markdown(
-        f"""
-        <div class="socra-card" style="background:{meta['bg']};border-color:{meta['border']};">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
-                <div>
-                    <div class="socra-eyebrow" style="color:{meta['text']};">
-                        {svg_icon("graduation", meta['text'], 15)} Kết quả đánh giá mức độ hiểu
-                    </div>
-                    <h2 style="margin:0.15rem 0 0.35rem 0;color:{meta['text']};">
-                        {html.escape(meta['label'])} &mdash; {final_score * 100:.0f}% ({final_score:.2f}/1.00)
-                    </h2>
-                    <p style="margin:0;color:{meta['text']};font-size:0.93rem;">
-                        {html.escape(fin.get('summary_feedback') or meta['desc'])}
-                    </p>
-                </div>
-                <div style="text-align:right;">
-                    {render_level_badge(level)}
-                    <div style="font-size:0.8rem;color:{meta['text']};margin-top:6px;">
-                        {html.escape(sla_text)}
-                    </div>
-                </div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    st.html(
+        f'<div class="sc-result is-{meta.tone}"><div>'
+        f'<p>Kết quả bài {html.escape(str(st.session_state["sf_problem_id"]))}</p>'
+        f"<h1>{html.escape(meta.label)}</h1>"
+        f'<p class="sc-lead">{html.escape(meta.student_text)}</p></div>'
+        f"{level_scale_html(level)}</div>"
     )
 
-    # Score Breakdown KPIs
-    weights: dict[str, float] = breakdown.get("weights") or {}
-    cols = st.columns(4 if tier3_triggered else 3, gap="medium")
-    with cols[0]:
-        w1 = int(round(weights.get("tier1", 0.4) * 100))
-        render_kpi_card(
-            "Điểm Tầng 1",
-            f"{float(breakdown.get('tier1_score', 0.0)) * 100:.0f}%",
-            f"Trọng số {w1}% · Giải thích bản chất",
-            "#1E3A5F",
-        )
-    with cols[1]:
-        w2 = int(round(weights.get("tier2", 0.6) * 100))
-        render_kpi_card(
-            "Điểm Tầng 2",
-            f"{float(breakdown.get('tier2_score', 0.0)) * 100:.0f}%",
-            f"Trọng số {w2}% · Biến thể SymPy",
-            "#1E3A5F",
-        )
-    if tier3_triggered:
-        with cols[2]:
-            w3 = int(round(weights.get("tier3", 0.4) * 100))
-            t3_val = breakdown.get("tier3_score")
-            render_kpi_card(
-                "Điểm Tầng 3",
-                f"{float(t3_val or 0.0) * 100:.0f}%",
-                f"Trọng số {w3}% · Đào sâu xác minh",
-                "#B45309",
+    with st.container(key="sc_exam_body"):
+        col_main, col_aside = st.columns([1.75, 1], gap="large")
+
+        with col_main:
+            st.html("<h2>Cần ôn lại</h2>")
+            weaknesses = _collect_weaknesses(fin, breakdown, turns)
+            if weaknesses:
+                st.markdown("\n".join(f"- {item}" for item in weaknesses))
+            else:
+                st.markdown("Không có lỗi nào trong phiên này, cả ở phần giải thích lẫn bài biến thể.")
+
+            st.html("<h2>Điểm từng phần</h2>")
+            st.html(score_table_html(breakdown))
+            if level == "ChuaChac" and "RIGHT_ANSWER_WRONG_REASONING" in flags:
+                st.caption("Lập luận ở Tầng 2 sai bản chất, nên kết luận cao nhất chỉ là Chưa chắc dù điểm cao hơn.")
+
+            if turns:
+                st.html("<h2>Xem lại từng câu</h2>")
+            for turn in turns:
+                label = f"Tầng {turn['tier']}: {TIER_LABELS[turn['tier']].lower()}, {turn['rubric_score']}/2 điểm"
+                with st.expander(label):
+                    _render_turn(turn, reveal=True)
+
+        with col_aside, st.container(key="sc_read_aside"):
+            _render_original_problem()
+            st.divider()
+            on_time = "trong giới hạn 10 phút" if fin.get("within_sla_10min", True) else "quá giới hạn 10 phút"
+            st.html(
+                '<dl class="sc-facts">'
+                f"<div><dt>Thời gian làm bài</dt><dd>{format_duration(fin.get('total_duration_ms'))}, {on_time}</dd></div>"
+                f"<div><dt>Mã phiên</dt><dd>{html.escape(str(fin.get('session_id', '')))}</dd></div></dl>"
             )
-        final_col = cols[3]
-    else:
-        final_col = cols[2]
-
-    with final_col:
-        render_kpi_card(
-            "Điểm tổng hợp",
-            f"{final_score:.2f} / 1.00",
-            f"Phiên {fin.get('session_id', '')}",
-            meta["text"],
-        )
-
-    st.markdown("")
-
-    # Weakness Analysis & Study Guidance
-    with st.container(border=True):
-        st.markdown(
-            f'<div class="socra-eyebrow">{svg_icon("clipboard", "#1E3A5F", 14)} '
-            f'Phân tích chỗ chưa vững & Khuyến nghị ôn tập</div>',
-            unsafe_allow_html=True,
-        )
-        weaknesses: list[str] = []
-        for flag in breakdown.get("contradiction_flags") or []:
-            weaknesses.append(humanize_flag(flag))
-
-        for t in st.session_state.get("sf_turn_history", []):
-            tier_no = t["tier"]
-            if tier_no == 1 and int(t.get("rubric_score") or 0) < 2:
-                weaknesses.append(f"**Tầng 1 (Giải thích):** {t.get('feedback') or 'Cần nêu đầy đủ điều kiện áp dụng định lý/quy tắc.'}")
-            if tier_no in (2, 3):
-                if t.get("sympy_status") == "wrong":
-                    weaknesses.append(
-                        f"**Tầng {tier_no} (Đáp án biến thể chưa đúng):** {t.get('feedback') or t.get('sympy_detail')}"
-                    )
-                elif t.get("sympy_status") == "parse_error":
-                    weaknesses.append(
-                        f"**Tầng {tier_no} (Lỗi cú pháp LaTeX):** Biểu thức chưa được SymPy đọc hợp lệ ({t.get('sympy_detail')})."
-                    )
-                elif t.get("reasoning_valid") is False:
-                    weaknesses.append(
-                        f"**Tầng {tier_no} (Lập luận chưa vững):** {t.get('feedback') or 'Phát hiện lỗi bản chất trong bước giải thích.'}"
-                    )
-
-        if int(fin.get("injection_count") or 0) > 0:
-            weaknesses.append(
-                f"**Cảnh báo bảo mật:** Ghi nhận {fin['injection_count']} lượt có nội dung nghi ngờ chèn lệnh (Prompt Injection)."
-            )
-
-        if weaknesses:
-            for item in dict.fromkeys(weaknesses):
-                st.markdown(f"- {item}")
-        else:
-            st.success(
-                "Không phát hiện lỗ hổng lập luận hay sai sót tính toán nào trong phiên này. "
-                "Bạn đã nắm chắc bản chất bài toán và áp dụng chính xác sang bài biến thể."
-            )
-
-        if breakdown.get("explanation"):
-            st.caption(f"Công thức tính điểm: `{breakdown['explanation']}`")
-
-    with st.expander("Xem lại toàn bộ diễn biến phiên hỏi-đáp", expanded=False):
-        st.markdown("**Đề bài gốc:**")
-        st.markdown(format_math_markdown(st.session_state.get("sf_problem_prompt_latex", "")))
-        for completed_turn in st.session_state.get("sf_turn_history", []):
-            _render_completed_turn_card(completed_turn)
-
-    if st.button("Làm bài toán mới", type="primary", width="stretch", key="btn_new_student_session"):
-        _reset_student_session(keep_identity=True)
-        st.rerun()
+            if st.button("Làm bài khác", type="primary", width="stretch", key="btn_new_student_session"):
+                _reset_student_session(keep_identity=True)
+                st.rerun()
 
 
 # ---------------------------------------------------------------------------
@@ -1046,31 +909,23 @@ def _render_stage_finished(client: SocraApiClient) -> None:
 def render_student_flow(client: SocraApiClient) -> None:
     """Render the complete Student Flow inside the Socra Streamlit application."""
     _init_student_state()
-
-    render_page_header(
-        eyebrow="Cổng Sinh viên · Vấn đáp toán học 3 tầng",
-        title="Nộp bài & Kiểm tra hiểu sâu",
-        subtitle="Chọn bài Giải tích 1 hoặc Đại số, nộp đáp án LaTeX hoặc ảnh viết tay, và hoàn tất phiên vấn đáp trong tối đa 10 phút.",
-        icon="graduation",
-    )
-
+    stages = {
+        "select_submit": _render_stage_select_submit,
+        "ocr_confirm": _render_stage_ocr_confirm,
+        "exam": _render_stage_exam,
+        "finished": _render_stage_finished,
+    }
     stage = st.session_state["sf_stage"]
-    if stage == "select_submit":
-        _render_stage_select_submit(client)
-    elif stage == "ocr_confirm":
-        _render_stage_ocr_confirm(client)
-    elif stage == "exam":
-        _render_stage_exam(client)
-    elif stage == "finished":
-        _render_stage_finished(client)
-    else:
+    if stage not in stages:
         _reset_student_session()
-        _render_stage_select_submit(client)
+        stage = "select_submit"
+    stages[stage](client)
+    scroll_to_top(f"{stage} {len(st.session_state['sf_turn_history'])}")
 
 
 if __name__ == "__main__":  # pragma: no cover - direct run safety
     from src.ui.styles import inject_academic_css
 
-    st.set_page_config(page_title="Socra — Sinh viên", layout="wide")
+    st.set_page_config(page_title="Socra, sinh viên", layout="wide")
     inject_academic_css()
     render_student_flow(SocraApiClient())
