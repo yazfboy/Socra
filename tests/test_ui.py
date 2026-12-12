@@ -11,6 +11,8 @@ from streamlit.testing.v1 import AppTest
 
 from src.schemas import OcrResult, OcrStep
 from src.ui.api_client import SocraApiClient
+from src.ui.pages.student_flow import _collect_weaknesses
+from src.ui.styles import SYMPY_STATUS_META, format_math_markdown, plain_markdown, student_feedback
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 UI_DIR = REPO_ROOT / "src" / "ui"
@@ -316,3 +318,109 @@ def test_streamlit_ui_ocr_confirm_and_sla_timeout_lock(
     assert not at.exception
     assert not any(b.key == "btn_submit_tier1" for b in at.button)
     assert any(b.key == "btn_finish_session" for b in at.button)
+
+
+@pytest.mark.parametrize("machine_read", ["", "2"])
+def test_ocr_confirm_without_an_answer_does_not_start_the_clock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, machine_read: str
+):
+    """Nothing read (no API key) or a wrong reading deleted: an empty box is never a submission."""
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(tmp_path / "ui_ocr_empty.db"))
+
+    at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    at.session_state["sf_problem_id"] = "CALC_01"
+    at.session_state["sf_subject"] = "calculus"
+    at.session_state["sf_ocr_result"] = {
+        "steps": [],
+        "final_answer_latex": machine_read,
+        "needs_manual_confirm": True,
+        "sympy_unparseable": not machine_read,
+        "error_flags": ["LOW_CONFIDENCE"] if machine_read else ["MISSING_API_KEY", "SYMPY_UNPARSEABLE"],
+        "subject": "calculus",
+        "meta": {},
+    }
+    at.session_state["sf_ocr_edit_latex"] = machine_read
+    at.session_state["sf_stage"] = "ocr_confirm"
+    at.run()
+    assert not at.exception
+    assert "sai cú pháp" not in at.warning[0].value  # an empty box has no syntax to correct
+
+    at.text_input(key="sf_ocr_confirm_latex_box").set_value("").run()
+    at.button(key="btn_confirm_ocr_start").click().run()
+    assert at.session_state["sf_stage"] == "ocr_confirm"
+    assert any("Nhập đáp án cuối" in w.value for w in at.warning)
+
+    at.text_input(key="sf_ocr_confirm_latex_box").set_value("1").run()
+    at.button(key="btn_confirm_ocr_start").click().run()
+    assert not at.exception
+    assert at.session_state["sf_stage"] == "exam"
+    assert at.session_state["sf_submitted_latex"] == "1"
+    assert at.session_state["sf_start_warnings"] == []  # photo advice is no use once the exam runs
+
+
+def test_a_refused_click_is_explained_above_the_button(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Below the button the message falls off a 768px-high screen and the click looks dead."""
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(tmp_path / "ui_refused.db"))
+
+    def assert_message_above(key: str, text: str) -> None:
+        at.button(key=key).click().run()
+        nodes = list(at.main)
+        message = next(i for i, n in enumerate(nodes) if n.type == "warning" and text in n.value)
+        button = next(i for i, n in enumerate(nodes) if getattr(n, "key", None) == key)
+        assert message < button, key
+
+    at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    assert_message_above("btn_start_text_session", "Nhập đáp án cuối")
+    assert_message_above("btn_run_ocr", "Chọn một ảnh")
+
+    at.text_input(key="sf_direct_latex_input").set_value("1").run()
+    at.button(key="btn_start_text_session").click().run()
+    assert_message_above("btn_submit_tier1", "Viết câu trả lời")
+
+    at.text_area(key=f"sf_t1_input_{at.session_state['sf_session_id']}").set_value("Dạng vô định 0/0.").run()
+    at.button(key="btn_submit_tier1").click().run()
+    assert_message_above("btn_submit_tier2", "Nhập đáp án cuối")
+
+
+# ---------------------------------------------------------------------------
+# 4. Presentation helpers (G5.2 redesign)
+# ---------------------------------------------------------------------------
+
+def test_every_icon_named_in_python_is_drawn_in_theme_css():
+    """A name without a CSS mask would show up as a solid square."""
+    used = {icon for _, _, icon in SYMPY_STATUS_META.values()} | {"clock"}  # clock: a variable in _render_locked
+    icon_argument = {"icon_html": 0, "chip": 2}
+    for py_file in UI_DIR.rglob("*.py"):
+        for node in ast.walk(ast.parse(py_file.read_text(encoding="utf-8"))):
+            position = icon_argument.get(getattr(getattr(node, "func", None), "id", ""))
+            if position is not None and len(node.args) > position:
+                argument = node.args[position]
+                if isinstance(argument, ast.Constant):
+                    used.add(argument.value)
+
+    css = (UI_DIR / "theme.css").read_text(encoding="utf-8")
+    assert "lock" in used
+    assert [name for name in sorted(used) if f".sc-ico-{name} {{" not in css] == []
+
+
+def test_math_text_keeps_punctuation_with_formula_and_student_text_literal():
+    assert format_math_markdown("Tính $x^2$.") == r"Tính $x^2\mathclose{\text{.}}$"
+    assert format_math_markdown("Cho $a$ và $b$ khác 0.") == "Cho $a$ và $b$ khác 0."
+    assert plain_markdown("x_1 * x_2 ![a](b)") == r"x\_1 \* x\_2 \!\[a\]\(b\)"
+    assert plain_markdown("vì $x_1 > 0$") == "vì $x_1 > 0$"
+
+
+def test_student_feedback_hides_the_expected_answer():
+    """During the exam the grader's note must not quote what the answer should be."""
+    note = "Đáp án biến thể chưa chính xác (Expression mismatch: student=3, expected=7)."
+    assert student_feedback(note) == "Đáp án chưa đúng."
+    assert student_feedback("Giải thích rõ ràng.") == "Giải thích rõ ràng."
+
+
+def test_result_page_explains_tiers_left_unanswered():
+    breakdown = {"weights": {"tier1": 0.4, "tier2": 0.6}, "contradiction_flags": []}
+    items = _collect_weaknesses({"injection_count": 0}, breakdown, turns=[])
+    assert len(items) == 2
+    assert all("chưa trả lời" in item for item in items)

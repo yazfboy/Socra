@@ -2,14 +2,15 @@
 
 Reads real persisted sessions from SQLite exclusively via `SocraApiClient`:
 - Class-wide overview segmented by 3 understanding levels (Hiểu / Chưa chắc / Chưa hiểu)
-- Multi-criteria filtering (subject, level, alert flags, search)
-- Full auditable evidence viewer per session (original submission, OCR results,
-  all Tier 1/2/3 turns, SymPy verdicts, rubric feedback, contradiction/injection flags)
+- One filter row (level, subject, search, warnings) above everything it scopes
+- Session list beside the full auditable evidence of the selected session: every
+  Tier 1/2/3 turn, SymPy verdicts, rubric feedback, the original submission, OCR
 """
 
 from __future__ import annotations
 
 import html
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -18,271 +19,346 @@ import streamlit as st
 
 from src.ui.api_client import SocraApiClient
 from src.ui.styles import (
+    FLAG_META,
     LEVEL_META,
     SUBJECT_LABELS,
+    TIER_LABELS,
+    TOPIC_LABELS,
+    chip,
+    chip_row,
+    clean_summary,
+    flag_title,
+    format_duration,
     format_math_markdown,
-    humanize_flag,
-    render_badge,
-    render_kpi_card,
-    render_latex_preview,
-    render_level_badge,
-    render_page_header,
-    render_sympy_badge,
-    svg_icon,
+    format_percent,
+    humanize_sympy_detail,
+    icon_html,
+    inline_math,
+    level_of,
+    level_table_html,
+    level_tag,
+    plain_markdown,
+    quote_markdown,
+    score_table_html,
+    scroll_to_top,
+    student_feedback,
+    sympy_chip,
 )
 
 _SUBMISSION_MODE_LABELS: dict[str, str] = {
-    "text": "Nhập LaTeX",
-    "ocr": "Ảnh viết tay (OCR)",
-    "hybrid": "OCR + Sinh viên chỉnh sửa",
+    "text": "Nộp bằng LaTeX",
+    "ocr": "Nộp ảnh viết tay",
+    "hybrid": "Nộp ảnh, có sửa bản đọc",
 }
 
+# Dark enough to read as text on white; theme.css holds the same values.
+_LEVEL_TEXT_COLORS = {"Hiểu": "#0E6447", "Chưa chắc": "#7A4D00", "Chưa hiểu": "#8E1717"}
 
-def _render_distribution_bar(hieu: int, chua_chac: int, chua_hieu: int) -> None:
-    total = hieu + chua_chac + chua_hieu
-    if total <= 0:
-        return
-    p_h = (hieu / total) * 100.0
-    p_cc = (chua_chac / total) * 100.0
-    p_ch = (chua_hieu / total) * 100.0
+_HEADER_HEIGHT = 38  # 36px header row and 1px border on each side
+_ROW_HEIGHT = 40
+_MAX_VISIBLE_ROWS = 12  # the whole list stays on a 768px-high laptop screen
 
-    st.markdown(
-        f"""
-        <div class="socra-card" style="padding:1rem 1.25rem;">
-            <div class="socra-eyebrow">{svg_icon("bar_chart", "#1E3A5F", 14)} Phân bổ mức độ hiểu của lớp ({total} phiên hoàn tất)</div>
-            <div class="socra-dist-bar">
-                <div style="width:{p_h:.2f}%;background:#15803D;" title="Hiểu: {hieu} ({p_h:.1f}%)"></div>
-                <div style="width:{p_cc:.2f}%;background:#D97706;" title="Chưa chắc: {chua_chac} ({p_cc:.1f}%)"></div>
-                <div style="width:{p_ch:.2f}%;background:#DC2626;" title="Chưa hiểu: {chua_hieu} ({p_ch:.1f}%)"></div>
-            </div>
-            <div style="display:flex;gap:1.25rem;flex-wrap:wrap;font-size:0.84rem;color:#334155;">
-                <span><strong style="color:#15803D;">&#9632;</strong> Hiểu: <strong>{hieu}</strong> ({p_h:.1f}%)</span>
-                <span><strong style="color:#D97706;">&#9632;</strong> Chưa chắc: <strong>{chua_chac}</strong> ({p_cc:.1f}%)</span>
-                <span><strong style="color:#DC2626;">&#9632;</strong> Chưa hiểu: <strong>{chua_hieu}</strong> ({p_ch:.1f}%)</span>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+
+# ---------------------------------------------------------------------------
+# Overview and filters
+# ---------------------------------------------------------------------------
+
+def _render_overview(sessions: list[dict[str, Any]]) -> None:
+    flagged = sum(bool(s["has_alert"]) for s in sessions)
+    note = (
+        f'<p class="sc-flagline">{icon_html("alert", "var(--sc-chuachac-ink)")}'
+        f"<span>{flagged} phiên có cảnh báo, nên xem lại minh chứng</span></p>"
+        if flagged
+        else ""
+    )
+    st.html(
+        '<div class="sc-overview"><div><h1>Kết quả vấn đáp của lớp</h1>'
+        f'<p class="sc-total"><b>{len(sessions)}</b> phiên đã hoàn tất</p>{note}</div>'
+        f"{level_table_html(Counter(s['understanding_level'] for s in sessions))}</div>"
     )
 
+
+def _clear_filters() -> None:
+    st.session_state["td_filter_level"] = "all"
+    st.session_state["td_filter_subject"] = "all"
+    st.session_state["td_filter_search"] = ""
+    st.session_state["td_filter_flags"] = False
+
+
+def _render_filters(client: SocraApiClient) -> tuple[list[dict[str, Any]], str]:
+    """Draw the filter row. Returns the matching sessions and a key naming the filter."""
+    with st.container(key="sc_filters", horizontal=True, vertical_alignment="bottom"):
+        level_slot = st.container(key="sc_tabs_level", width="content")
+        subject = st.selectbox(
+            "Môn học",
+            options=["all", *SUBJECT_LABELS],
+            format_func=lambda s: SUBJECT_LABELS.get(s, "Tất cả môn"),
+            key="td_filter_subject",
+            width=188,
+        )
+        query = st.text_input(
+            "Tìm kiếm",
+            placeholder="Mã sinh viên, mã đề",
+            key="td_filter_search",
+        )
+        only_flagged = st.checkbox("Có cảnh báo", key="td_filter_flags")
+        st.button("Tải lại", icon=":material/refresh:", key="td_refresh_btn")
+
+    in_scope = client.list_class_sessions(
+        subject=None if subject == "all" else subject,
+        only_flagged=only_flagged,
+        search_query=query or "",
+    )
+    # Each tab shows how many sessions it holds under the other filters.
+    counts = Counter(s["understanding_level"] for s in in_scope)
+    with level_slot:
+        level = st.radio(
+            "Mức độ hiểu",
+            options=["all", *LEVEL_META],
+            format_func=lambda lv: LEVEL_META[lv].label if lv in LEVEL_META else "Tất cả",
+            captions=[str(len(in_scope)), *(str(counts.get(lv, 0)) for lv in LEVEL_META)],
+            horizontal=True,
+            key="td_filter_level",
+        )
+    rows = [s for s in in_scope if level in ("all", s["understanding_level"])]
+    return rows, f"{level}_{subject}_{only_flagged}_{query}"
+
+
+# ---------------------------------------------------------------------------
+# Session list
+# ---------------------------------------------------------------------------
+
+def _warning_titles(session: dict[str, Any]) -> list[str]:
+    titles = [flag_title(f) for f in session["contradiction_flags"] + session["ocr_error_flags"]]
+    if int(session.get("injection_count") or 0) and "TIER2_PROMPT_INJECTION" not in session["contradiction_flags"]:
+        titles.append("Chèn lệnh")
+    if (
+        int(session.get("sympy_parse_error_count") or 0)
+        and "TIER2_SYMPY_PARSE_ERROR" not in session["contradiction_flags"]
+    ):
+        titles.append("Đáp án sai cú pháp")
+    return list(dict.fromkeys(titles))
+
+
+def _warning_cell(session: dict[str, Any]) -> str:
+    """First warning, then how many more; the full list is in the evidence panel."""
+    titles = _warning_titles(session)
+    return f"{titles[0]} +{len(titles) - 1}" if len(titles) > 1 else "".join(titles)
+
+
+def _open_clicked_row(table_key: str) -> None:
+    """A click on any cell opens that row, not only a click on its radio button."""
+    cells = st.session_state[table_key]["selection"]["cells"]
+    if cells:
+        st.session_state[table_key] = {"selection": {"rows": [cells[0][0]]}}
+
+
+def _render_session_list(rows: list[dict[str, Any]], filter_key: str) -> str:
+    """Draw the table and return the session id of the selected row."""
+    # A new filter starts again from the first row instead of keeping a row number.
+    table_key = f"td_sessions_{filter_key}"
+    table = pd.DataFrame(
+        {
+            "Sinh viên": [r["user_id"] for r in rows],
+            "Mã đề": [r["problem_id"] for r in rows],
+            "Mức độ": [level_of(r["understanding_level"]).label for r in rows],
+            "Điểm": [format_percent(r.get("final_score")) for r in rows],
+            "Cảnh báo": [_warning_cell(r) for r in rows],
+        }
+    )
+    styled = table.style.map(
+        lambda label: f"color: {_LEVEL_TEXT_COLORS.get(label, '#1C1D1F')}; font-weight: 600",
+        subset=["Mức độ"],
+    )
+    event = st.dataframe(
+        styled,
+        hide_index=True,
+        width="stretch",
+        height=_HEADER_HEIGHT + min(len(rows), _MAX_VISIBLE_ROWS) * _ROW_HEIGHT,
+        row_height=_ROW_HEIGHT,
+        column_config={
+            "Sinh viên": st.column_config.TextColumn(width=90),
+            "Mã đề": st.column_config.TextColumn(width=80),
+            "Mức độ": st.column_config.TextColumn(width=94),
+            "Điểm": st.column_config.TextColumn(width=58, alignment="right"),
+            "Cảnh báo": st.column_config.TextColumn(width=200),
+        },
+        on_select=lambda: _open_clicked_row(table_key),
+        selection_mode=["single-row-required", "single-cell"],
+        key=table_key,
+    )
+    picked = event.selection.rows
+    index = picked[0] if picked and picked[0] < len(rows) else 0
+    return rows[index]["session_id"]
+
+
+# ---------------------------------------------------------------------------
+# Evidence of one session
+# ---------------------------------------------------------------------------
 
 def _render_session_evidence(evidence: dict[str, Any]) -> None:
     session: dict[str, Any] = evidence.get("session") or {}
     problem: dict[str, Any] = evidence.get("problem") or {}
-    turns: list[dict[str, Any]] = evidence.get("turns") or []
     evaluation: dict[str, Any] = evidence.get("evaluation") or {}
 
-    level = evaluation.get("understanding_level", "ChuaHieu")
-    meta = LEVEL_META.get(level, LEVEL_META["ChuaHieu"])
-    final_score = float(evaluation.get("final_score", 0.0))
-    duration_s = float(evaluation.get("total_duration_ms", 0.0)) / 1000.0
-    llm_ms = float(evaluation.get("total_llm_latency_ms", 0.0))
-
-    # 1. Summary Header
-    st.markdown(
-        f"""
-        <div class="socra-card" style="border-left:4px solid {meta['bar']};">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
-                <div>
-                    <div class="socra-eyebrow">{svg_icon("clipboard", "#1E3A5F", 14)} Hồ sơ minh chứng phiên vấn đáp</div>
-                    <h3 style="margin:0.1rem 0 0.35rem 0;">
-                        Phiên <span class="socra-mono">{html.escape(session.get('session_id', ''))}</span>
-                        &middot; Đề {html.escape(session.get('problem_id', ''))}
-                        ({html.escape(SUBJECT_LABELS.get(session.get('subject', ''), session.get('subject', '')))})
-                    </h3>
-                    <div style="font-size:0.86rem;color:#475569;">
-                        Sinh viên: <strong>{html.escape(str(session.get('user_id', '')))}</strong>
-                        &middot; Hình thức nộp: <strong>{html.escape(_SUBMISSION_MODE_LABELS.get(session.get('submission_mode', 'text'), session.get('submission_mode', '')))}</strong>
-                        &middot; Thời lượng: <strong>{duration_s:.1f}s</strong>
-                        &middot; Tổng độ trễ LLM: <strong>{llm_ms:.0f} ms</strong>
-                    </div>
-                </div>
-                <div style="text-align:right;">
-                    {render_level_badge(level)}
-                    <div style="font-size:1.1rem;font-weight:700;color:{meta['text']};margin-top:6px;">
-                        {final_score:.2f} / 1.00 ({final_score * 100:.0f}%)
-                    </div>
-                </div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    facts = [
+        f"{session.get('problem_id', '')}, {TOPIC_LABELS.get(problem.get('topic', ''), '').lower()}",
+        _SUBMISSION_MODE_LABELS.get(session.get("submission_mode", ""), ""),
+        f"Làm trong {format_duration(evaluation.get('total_duration_ms'))}",
+    ]
+    st.html(
+        '<div class="sc-evidence-head"><div>'
+        f"<h2>{html.escape(str(session.get('user_id', '')))}</h2>"
+        f"<p>{html.escape('. '.join(filter(None, facts)))}.</p>"
+        f"<p>Mã phiên {html.escape(str(session.get('session_id', '')))}</p></div>"
+        f'<div class="sc-evidence-score"><b>{format_percent(evaluation.get("final_score"))}</b>'
+        f"{level_tag(evaluation.get('understanding_level', 'ChuaHieu'))}</div></div>"
     )
+    summary = clean_summary(evaluation.get("summary_feedback") or "")
+    if summary:
+        st.markdown(plain_markdown(summary))
+    _render_flags(evaluation)
 
-    # 2. Alert & Integrity Flags Panel
-    contradiction_flags = list(evaluation.get("contradiction_flags") or [])
-    ocr_flags = list(evaluation.get("ocr_error_flags") or [])
-    inj_count = int(evaluation.get("injection_count") or 0)
-    parse_err_count = int(evaluation.get("sympy_parse_error_count") or 0)
-    tier3_triggered = bool(evaluation.get("tier3_triggered"))
+    tab_turns, tab_submission, tab_photo = st.tabs(["Các lượt hỏi đáp", "Đề và bài nộp", "Ảnh và OCR"])
+    with tab_turns:
+        st.html(score_table_html(evaluation))
+        _render_turns(evidence.get("turns") or [])
+    with tab_submission:
+        _render_submission(session, problem)
+    with tab_photo:
+        _render_ocr(session)
 
-    if contradiction_flags or ocr_flags or inj_count > 0 or parse_err_count > 0 or tier3_triggered:
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="socra-eyebrow" style="color:#92400E;">{svg_icon("shield", "#92400E", 14)} '
-                f'Cờ cảnh báo mâu thuẫn, SymPy & Bảo mật</div>',
-                unsafe_allow_html=True,
-            )
-            badge_row: list[str] = []
-            if tier3_triggered:
-                badge_row.append(render_badge("Đã kích hoạt Tầng 3", "#FFFBEB", "#FDE68A", "#92400E", "alert"))
-            if inj_count > 0:
-                badge_row.append(
-                    render_badge(f"Prompt Injection: {inj_count} lượt", "#FEF2F2", "#FECACA", "#991B1B", "shield")
-                )
-            if parse_err_count > 0:
-                badge_row.append(
-                    render_badge(f"SymPy parse_error: {parse_err_count} lượt", "#FFFBEB", "#FDE68A", "#92400E", "alert")
-                )
-            for fl in contradiction_flags:
-                badge_row.append(render_badge(fl, "#FEF2F2", "#FECACA", "#991B1B"))
-            for fl in ocr_flags:
-                badge_row.append(render_badge(f"OCR:{fl}", "#FFFBEB", "#FDE68A", "#92400E"))
 
-            st.markdown(
-                f'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0.65rem;">{"".join(badge_row)}</div>',
-                unsafe_allow_html=True,
-            )
-            for fl in dict.fromkeys(contradiction_flags + ocr_flags):
-                st.markdown(f"- **{fl}**: {humanize_flag(fl)}")
-    else:
-        st.success("Phiên làm bài sạch — không ghi nhận cờ mâu thuẫn, lỗi parse SymPy hay dấu hiệu Prompt Injection.")
+def _render_flags(evaluation: dict[str, Any]) -> None:
+    """Every warning of the session: plain name and meaning, the stored code on hover."""
+    codes = list(
+        dict.fromkeys([*(evaluation.get("contradiction_flags") or []), *(evaluation.get("ocr_error_flags") or [])])
+    )
+    items = [(flag_title(c), FLAG_META.get(c, ("", ""))[1], c) for c in codes]
+    injections = int(evaluation.get("injection_count") or 0)
+    if injections and "TIER2_PROMPT_INJECTION" not in codes:
+        items.append(("Chèn lệnh", f"Có {injections} câu trả lời chứa nội dung ra lệnh cho máy chấm.", "injection_count"))
+    parse_errors = int(evaluation.get("sympy_parse_error_count") or 0)
+    if parse_errors and "TIER2_SYMPY_PARSE_ERROR" not in codes:
+        items.append(("Đáp án sai cú pháp", f"Có {parse_errors} đáp án không đọc được công thức.", "parse_error"))
 
-    # 3. Original Problem + Initial Submission + OCR Evidence
-    ev_col1, ev_col2 = st.columns([1.15, 1.0], gap="medium")
-    with ev_col1:
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="socra-eyebrow">{svg_icon("book", "#1E3A5F", 14)} Đề bài gốc & Bài nộp ban đầu</div>',
-                unsafe_allow_html=True,
-            )
-            if problem:
-                st.markdown(format_math_markdown(problem.get("prompt_latex", "")))
-                st.caption("Đáp án chuẩn của bài gốc:")
-                render_latex_preview(problem.get("expected_answer_latex", ""))
-            st.divider()
-            st.caption("Đáp án LaTeX sinh viên nộp ban đầu:")
-            sub_latex = session.get("submitted_answer_latex", "")
-            if sub_latex:
-                render_latex_preview(sub_latex)
-                st.code(sub_latex, language="latex")
-            else:
-                st.caption("(Trống)")
+    if not items:
+        st.html(f'<p class="sc-flagline">{icon_html("check", "var(--sc-hieu)")}<span>Phiên này không có cảnh báo.</span></p>')
+        return
+    rows = "".join(
+        f'<li title="{html.escape(code)}">{icon_html("alert", "var(--sc-chuachac-ink)")}'
+        f"<div><strong>{html.escape(title)}</strong><br><span>{html.escape(meaning)}</span></div></li>"
+        for title, meaning, code in items
+    )
+    st.html(f'<ul class="sc-flags" aria-label="Cảnh báo">{rows}</ul>')
 
-            init_sympy = session.get("initial_sympy_status", "skipped")
-            st.markdown(render_sympy_badge(init_sympy), unsafe_allow_html=True)
 
-            if session.get("submitted_reasoning"):
-                st.caption("Lập luận / bước làm nộp ban đầu:")
-                st.markdown(f"> {session['submitted_reasoning']}")
+def _render_turns(turns: list[dict[str, Any]]) -> None:
+    answers = [t for t in turns if t.get("role") == "student"]
+    questions = {t["tier"]: t for t in turns if t.get("role") == "system"}
+    if not answers:
+        st.markdown("Sinh viên chưa trả lời câu nào trong phiên này.")
+    for turn in answers:
+        tier = turn["tier"]
+        with st.container(key=f"sc_turn_{tier}"):
+            _render_turn(turn, questions.get(tier, {}))
 
-    with ev_col2:
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="socra-eyebrow">{svg_icon("camera", "#1E3A5F", 14)} Minh chứng OCR & Ảnh viết tay</div>',
-                unsafe_allow_html=True,
-            )
-            ocr_res = session.get("ocr_result")
-            img_path = session.get("ocr_image_path")
-            if ocr_res:
-                if img_path and Path(img_path).exists():
-                    st.image(img_path, caption=Path(img_path).name, width="stretch")
-                ocr_badges = []
-                if ocr_res.get("needs_manual_confirm"):
-                    ocr_badges.append(render_badge("Cần xác nhận thủ công", "#FFFBEB", "#FDE68A", "#92400E"))
-                if ocr_res.get("sympy_unparseable"):
-                    ocr_badges.append(render_badge("SymPy chưa parse được", "#FEF2F2", "#FECACA", "#991B1B"))
-                if ocr_badges:
-                    st.markdown(" ".join(ocr_badges), unsafe_allow_html=True)
 
-                st.caption(f"OCR final_answer_latex: `{ocr_res.get('final_answer_latex') or '(trống)'}`")
-                steps = ocr_res.get("steps") or []
-                if steps:
-                    for s in steps:
-                        conf = float(s.get("confidence", 0.0)) * 100.0
-                        st.markdown(
-                            f"- **Bước {s.get('step_no', '?')}** ({conf:.0f}%): {s.get('text', '')} "
-                            + (f"`{s.get('latex')}`" if s.get("latex") else "")
-                        )
-                else:
-                    st.caption("Không có bước giải nào được OCR trích xuất.")
-            else:
-                st.info("Sinh viên nộp trực tiếp bằng LaTeX (không sử dụng OCR ảnh viết tay).")
+def _render_turn(turn: dict[str, Any], question: dict[str, Any]) -> None:
+    tier = turn["tier"]
+    st.html(
+        f'<div class="sc-titleline"><h3>Tầng {tier}: {html.escape(TIER_LABELS.get(tier, "").lower())}</h3>'
+        f"<span>{html.escape(turn.get('variant_id') or '')}</span></div>"
+    )
+    prompt = turn.get("prompt_text") or question.get("prompt_text") or ""
+    if prompt:
+        with st.container(key=f"sc_read_turn_{tier}"):
+            st.markdown(format_math_markdown(prompt))
 
-    # 4. Turn-by-turn 3-Tier Audit Log
-    st.markdown("#### Minh chứng chi tiết từng lượt hỏi-đáp (Tầng 1 / 2 / 3)")
-    student_turns = [t for t in turns if t.get("role") == "student"]
-    system_turns_by_tier = {t["tier"]: t for t in turns if t.get("role") == "system"}
+    if tier > 1:
+        col_student, col_key = st.columns(2, gap="medium")
+        with col_student:
+            st.html('<p class="sc-subhead">Đáp án của sinh viên</p>')
+            st.markdown(inline_math(turn.get("student_answer_latex") or "") or "Để trống")
+        with col_key:
+            st.html('<p class="sc-subhead">Đáp án chuẩn</p>')
+            st.markdown(inline_math(turn.get("expected_answer_latex") or "") or "Không có")
 
-    if not student_turns:
-        st.info("Phiên này chưa có lượt trả lời nào của sinh viên.")
-    else:
-        for turn in student_turns:
-            tier_no = turn["tier"]
-            sys_turn = system_turns_by_tier.get(tier_no, {})
-            badges = [render_badge(f"Tầng {tier_no}", "#EFF6FF", "#BFDBFE", "#1E3A5F")]
-            if tier_no in (2, 3):
-                badges.append(render_sympy_badge(turn.get("sympy_status", "skipped")))
-            if turn.get("rubric_score") is not None:
-                badges.append(render_badge(f"Rubric {turn['rubric_score']}/2", "#F1F5F9", "#CBD5E1", "#334155"))
-            if turn.get("reasoning_valid") is False:
-                badges.append(render_badge("Lập luận sai bản chất", "#FEF2F2", "#FECACA", "#991B1B", "xcircle"))
-            if turn.get("contradiction_detected"):
-                badges.append(render_badge("Phát hiện mâu thuẫn", "#FEF2F2", "#FECACA", "#991B1B", "alert"))
-            if turn.get("injection_flagged"):
-                badges.append(render_badge("Cờ Prompt Injection", "#FEF2F2", "#FECACA", "#991B1B", "shield"))
-            if turn.get("pii_redacted"):
-                badges.append(render_badge("Đã ẩn danh PII", "#F1F5F9", "#CBD5E1", "#475569"))
+    if turn.get("student_reasoning"):
+        st.html('<p class="sc-subhead">Giải thích của sinh viên</p>')
+        st.markdown(quote_markdown(turn["student_reasoning"]))
 
-            with st.container(border=True):
-                st.markdown(
-                    f'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0.5rem;">{"".join(badges)}</div>',
-                    unsafe_allow_html=True,
-                )
+    chips = []
+    if tier > 1:
+        chips.append(sympy_chip(turn.get("sympy_status", "skipped"), prefix="SymPy: "))
+    if turn.get("rubric_score") is not None:
+        score = int(turn["rubric_score"])
+        chips.append(chip(f"Rubric {score}/2", ("chuahieu", "chuachac", "hieu")[max(0, min(2, score))]))
+    if turn.get("reasoning_valid") is False:
+        chips.append(chip("Lập luận sai", "chuahieu", "cross"))
+    if turn.get("contradiction_detected"):
+        chips.append(chip("Có mâu thuẫn", "chuachac", "alert"))
+    if turn.get("injection_flagged"):
+        chips.append(chip("Chèn lệnh", "chuahieu", "alert"))
+    if turn.get("pii_redacted"):
+        chips.append(chip("Đã ẩn thông tin cá nhân", "", "lock"))
+    if chips:
+        st.html(chip_row(chips))
 
-                q_text = turn.get("prompt_text") or sys_turn.get("prompt_text") or ""
-                if q_text:
-                    variant_tag = f" (`{turn['variant_id']}`)" if turn.get("variant_id") else ""
-                    st.markdown(f"**Câu hỏi hệ thống{variant_tag}:**")
-                    st.markdown(format_math_markdown(q_text))
-
-                t_col1, t_col2 = st.columns(2, gap="medium")
-                with t_col1:
-                    st.caption("Bài làm / Lập luận sinh viên:")
-                    if turn.get("student_answer_latex"):
-                        render_latex_preview(turn["student_answer_latex"])
-                        st.code(turn["student_answer_latex"], language="latex")
-                    if turn.get("student_reasoning"):
-                        st.markdown(f"> {turn['student_reasoning']}")
-                with t_col2:
-                    st.caption("Đối chiếu SymPy & Nhận xét Rubric:")
-                    if tier_no in (2, 3) and turn.get("expected_answer_latex"):
-                        st.markdown(f"- **Đáp án chuẩn biến thể:** `{turn['expected_answer_latex']}` (`{turn.get('check_type', '')}`)")
-                        st.markdown(
-                            f"- **SymPy verdict:** `{turn.get('sympy_status')}` "
-                            f"({float(turn.get('sympy_time_ms') or 0.0):.1f} ms) — {turn.get('sympy_detail') or ''}"
-                        )
-                    if turn.get("llm_feedback"):
-                        st.markdown(f"- **Nhận xét Rubric:** {turn['llm_feedback']}")
-                    if turn.get("injection_flags"):
-                        st.markdown(f"- **Injection flags:** `{', '.join(turn['injection_flags'])}`")
-
-    # 5. Final Score Summary
-    with st.container(border=True):
-        st.markdown(
-            f'<div class="socra-eyebrow">{svg_icon("graduation", "#1E3A5F", 14)} Kết luận đánh giá cuối cùng</div>',
-            unsafe_allow_html=True,
+    notes = []
+    if tier > 1 and turn.get("sympy_detail"):
+        notes.append(
+            f"**SymPy** ({float(turn.get('sympy_time_ms') or 0.0):.0f} ms): "
+            f"{plain_markdown(humanize_sympy_detail(turn['sympy_detail']))}"
         )
-        t1 = float(evaluation.get("tier1_score", 0.0))
-        t2 = float(evaluation.get("tier2_score", 0.0))
-        t3 = evaluation.get("tier3_score")
-        score_line = f"Tầng 1: **{t1:.2f}** · Tầng 2: **{t2:.2f}**"
-        if t3 is not None:
-            score_line += f" · Tầng 3: **{float(t3):.2f}**"
-        score_line += f" · Tổng hợp: **{final_score:.2f} / 1.00** → **{meta['label']}**"
-        st.markdown(score_line)
-        if evaluation.get("summary_feedback"):
-            st.info(evaluation["summary_feedback"])
+    if turn.get("llm_feedback"):
+        notes.append(f"**Nhận xét:** {plain_markdown(student_feedback(turn['llm_feedback']))}")
+    if turn.get("injection_flags"):
+        notes.append(f"**Kiểu chèn lệnh:** {', '.join(flag_title(f) for f in turn['injection_flags'])}")
+    if notes:
+        st.markdown("\n\n".join(notes))
+
+
+def _render_submission(session: dict[str, Any], problem: dict[str, Any]) -> None:
+    with st.container(key="sc_read_submission"):
+        st.markdown(format_math_markdown(problem.get("prompt_latex", "")))
+    col_student, col_key = st.columns(2, gap="medium")
+    with col_student:
+        st.html('<p class="sc-subhead">Đáp án của sinh viên</p>')
+        st.markdown(inline_math(session.get("submitted_answer_latex") or "") or "Để trống")
+        st.html(chip_row([sympy_chip(session.get("initial_sympy_status") or "skipped", prefix="SymPy: ")]))
+    with col_key:
+        st.html('<p class="sc-subhead">Đáp án chuẩn</p>')
+        st.markdown(inline_math(problem.get("expected_answer_latex") or "") or "Không có")
+    if session.get("submitted_answer_latex"):
+        st.html('<p class="sc-subhead">LaTeX đã nộp</p>')
+        st.code(session["submitted_answer_latex"], language="latex")
+    if session.get("submitted_reasoning"):
+        st.html('<p class="sc-subhead">Cách làm đã nộp</p>')
+        st.markdown(quote_markdown(session["submitted_reasoning"]))
+
+
+def _render_ocr(session: dict[str, Any]) -> None:
+    ocr = session.get("ocr_result")
+    if not ocr:
+        st.markdown("Sinh viên gõ LaTeX trực tiếp nên phiên này không có ảnh.")
+        return
+    image_path = session.get("ocr_image_path")
+    if image_path and Path(image_path).exists():
+        st.image(image_path, caption=Path(image_path).name, width="stretch")
+    else:
+        st.caption("Không mở được file ảnh đã lưu.")
+
+    st.html('<p class="sc-subhead">Đáp án máy đọc được</p>')
+    st.markdown(inline_math(ocr.get("final_answer_latex") or "") or "Không đọc được đáp án.")
+    for step in ocr.get("steps") or []:
+        confidence = float(step.get("confidence", 0.0))
+        st.html(
+            f'<div class="sc-titleline"><p class="sc-subhead">Bước {html.escape(str(step.get("step_no", "?")))}</p>'
+            + chip(f"Tin cậy {confidence * 100:.0f}%", "hieu" if confidence >= 0.85 else "chuachac")
+            + "</div>"
+        )
+        st.markdown(f"{plain_markdown(step.get('text') or '')}\n\n{inline_math(step.get('latex') or '')}")
 
 
 # ---------------------------------------------------------------------------
@@ -291,164 +367,37 @@ def _render_session_evidence(evidence: dict[str, Any]) -> None:
 
 def render_teacher_dashboard(client: SocraApiClient) -> None:
     """Render the Teacher Dashboard reading live data from SQLite via `SocraApiClient`."""
-    render_page_header(
-        eyebrow="Cổng Giảng viên · Phân tích & Minh chứng lớp học",
-        title="Bảng theo dõi mức độ hiểu cả lớp",
-        subtitle="Tổng hợp kết quả vấn đáp 3 tầng từ cơ sở dữ liệu SQLite, phân loại Hiểu / Chưa chắc / Chưa hiểu và tra cứu đầy đủ minh chứng từng phiên.",
-        icon="bar_chart",
-    )
-
-    # Fetch unfiltered overview first for class KPIs
     all_sessions = client.list_class_sessions()
-
-    total = len(all_sessions)
-    cnt_hieu = sum(1 for r in all_sessions if r.get("understanding_level") == "Hieu")
-    cnt_cc = sum(1 for r in all_sessions if r.get("understanding_level") == "ChuaChac")
-    cnt_ch = sum(1 for r in all_sessions if r.get("understanding_level") == "ChuaHieu")
-    cnt_alert = sum(1 for r in all_sessions if r.get("has_alert"))
-
-    k1, k2, k3, k4, k5 = st.columns(5, gap="small")
-    with k1:
-        render_kpi_card("Tổng phiên", str(total), "Đã hoàn tất trong SQLite", "#1E3A5F")
-    with k2:
-        pct = f"{(cnt_hieu / total * 100):.0f}%" if total else "0%"
-        render_kpi_card("Hiểu", str(cnt_hieu), f"{pct} tổng số phiên", "#15803D")
-    with k3:
-        pct = f"{(cnt_cc / total * 100):.0f}%" if total else "0%"
-        render_kpi_card("Chưa chắc", str(cnt_cc), f"{pct} cần lưu ý", "#B45309")
-    with k4:
-        pct = f"{(cnt_ch / total * 100):.0f}%" if total else "0%"
-        render_kpi_card("Chưa hiểu", str(cnt_ch), f"{pct} cần hỗ trợ", "#B91C1C")
-    with k5:
-        render_kpi_card("Có cảnh báo", str(cnt_alert), "Cần rà soát", "#475569")
-
-    st.markdown("")
-    _render_distribution_bar(cnt_hieu, cnt_cc, cnt_ch)
-
-    # Filter bar (2 clean rows so labels & refresh button never clip on narrow viewports)
-    with st.container(border=True):
-        r1_c1, r1_c2, r1_c3 = st.columns(3, gap="medium")
-        with r1_c1:
-            subj_choice = st.selectbox(
-                "Môn học",
-                options=["all", "calculus", "algebra"],
-                format_func=lambda s: "Tất cả môn" if s == "all" else SUBJECT_LABELS[s],
-                key="td_filter_subject",
-            )
-        with r1_c2:
-            level_choice = st.selectbox(
-                "Mức độ hiểu",
-                options=["all", "Hieu", "ChuaChac", "ChuaHieu"],
-                format_func=lambda lv: "Tất cả mức" if lv == "all" else LEVEL_META[lv]["label"],
-                key="td_filter_level",
-            )
-        with r1_c3:
-            flag_choice = st.selectbox(
-                "Cờ cảnh báo",
-                options=["all", "flagged"],
-                format_func=lambda v: "Tất cả phiên" if v == "all" else "Chỉ phiên có cảnh báo",
-                key="td_filter_flags",
-            )
-
-        r2_c1, r2_c2 = st.columns([3.2, 1.0], gap="medium")
-        with r2_c1:
-            search_q = st.text_input(
-                "Tìm theo mã đề / SV / phiên",
-                placeholder="Ví dụ: CALC_01, ALG_04, sv_001...",
-                key="td_filter_search",
-            )
-        with r2_c2:
-            st.markdown("<div style='height:1.72rem;'></div>", unsafe_allow_html=True)
-            if st.button("Làm mới dữ liệu", width="stretch", key="td_refresh_btn"):
-                st.rerun()
-
-    filtered = client.list_class_sessions(
-        subject=None if subj_choice == "all" else subj_choice,
-        level=None if level_choice == "all" else level_choice,
-        only_flagged=(flag_choice == "flagged"),
-        search_query=search_q,
-    )
+    _render_overview(all_sessions)
 
     if not all_sessions:
         st.info(
-            "Chưa có phiên vấn đáp nào hoàn tất trong cơ sở dữ liệu SQLite. "
-            "Hãy chuyển sang mục **Sinh viên** để thực hiện một phiên nộp bài và kết thúc (`finish_session`), "
-            "dữ liệu sẽ tự động hiển thị tại đây."
+            "Chưa có phiên nào hoàn tất. Chuyển sang mục **Sinh viên**, làm một bài rồi bấm **Xem kết quả**, "
+            "phiên đó sẽ hiện ở đây."
         )
         return
 
-    if not filtered:
-        st.warning("Không có phiên nào khớp với bộ lọc hiện tại. Hãy nới lỏng điều kiện lọc để xem thêm.")
+    rows, filter_key = _render_filters(client)
+    if not rows:
+        st.warning("Không có phiên nào khớp bộ lọc.")
+        st.button("Xóa bộ lọc", on_click=_clear_filters, key="td_clear_filters")
         return
 
-    # Build clean DataFrame for class table
-    table_rows: list[dict[str, Any]] = []
-    for item in filtered:
-        lvl = item.get("understanding_level", "ChuaHieu")
-        flags_list: list[str] = []
-        if item.get("contradiction_flags"):
-            flags_list.extend(item["contradiction_flags"])
-        if int(item.get("injection_count") or 0) > 0:
-            flags_list.append(f"INJECTION({item['injection_count']})")
-        if int(item.get("sympy_parse_error_count") or 0) > 0:
-            flags_list.append(f"PARSE_ERR({item['sympy_parse_error_count']})")
-        if item.get("ocr_error_flags"):
-            flags_list.extend([f"OCR:{f}" for f in item["ocr_error_flags"]])
-
-        t3_val = item.get("tier3_score")
-        table_rows.append(
-            {
-                "Mã phiên": item["session_id"],
-                "Sinh viên": item["user_id"],
-                "Mã đề": item["problem_id"],
-                "Môn": SUBJECT_LABELS.get(item["subject"], item["subject"]),
-                "Nộp bài": _SUBMISSION_MODE_LABELS.get(item.get("submission_mode", "text"), item.get("submission_mode")),
-                "Tầng 1": round(float(item.get("tier1_score", 0.0)), 2),
-                "Tầng 2": round(float(item.get("tier2_score", 0.0)), 2),
-                "Tầng 3": round(float(t3_val), 2) if t3_val is not None else None,
-                "Tổng điểm": round(float(item.get("final_score", 0.0)), 2),
-                "Mức độ": LEVEL_META.get(lvl, LEVEL_META["ChuaHieu"])["label"],
-                "Bật T3": "Có" if item.get("tier3_triggered") else "Không",
-                "Cảnh báo": ", ".join(flags_list) if flags_list else "Không",
-                "Thời gian (s)": round(float(item.get("total_duration_ms", 0.0)) / 1000.0, 1),
-            }
-        )
-
-    st.markdown(f"#### Danh sách phiên cả lớp ({len(filtered)} phiên)")
-    df = pd.DataFrame(table_rows)
-    st.dataframe(df, width="stretch", hide_index=True)
-
-    # Detailed Session Evidence Selector
-    st.markdown("---")
-    st.markdown("#### Tra cứu minh chứng chi tiết từng phiên")
-
-    session_options = [r["session_id"] for r in filtered]
-    row_by_sid = {r["session_id"]: r for r in filtered}
-
-    selected_sid = st.selectbox(
-        "Chọn phiên vấn đáp để xem đầy đủ minh chứng (bài nộp, OCR, 3 tầng, SymPy, rubric & cảnh báo)",
-        options=session_options,
-        format_func=lambda sid: (
-            f"{sid} | {row_by_sid[sid]['problem_id']} "
-            f"| {LEVEL_META.get(row_by_sid[sid]['understanding_level'], LEVEL_META['ChuaHieu'])['label']} "
-            f"({float(row_by_sid[sid]['final_score']):.2f}) "
-            f"| SV: {row_by_sid[sid]['user_id']}"
-            + (" [CÓ CẢNH BÁO]" if row_by_sid[sid].get("has_alert") else "")
-        ),
-        key="td_selected_session_id",
-    )
-
-    if selected_sid:
-        evidence = client.get_session_evidence(selected_sid)
+    col_list, col_evidence = st.columns(2, gap="medium")
+    with col_list, st.container(key="sc_sessions"):
+        session_id = _render_session_list(rows, filter_key)
+    with col_evidence, st.container(key="sc_evidence"):
+        evidence = client.get_session_evidence(session_id)
         if evidence is None:
-            st.error("Không tìm thấy dữ liệu chi tiết cho phiên đã chọn.")
+            st.error("Không tìm thấy minh chứng của phiên này. Bấm Tải lại để cập nhật danh sách.")
         else:
             _render_session_evidence(evidence)
+    scroll_to_top(session_id, panel_key="sc_evidence")
 
 
 if __name__ == "__main__":  # pragma: no cover - direct run safety
     from src.ui.styles import inject_academic_css
 
-    st.set_page_config(page_title="Socra — Giảng viên", layout="wide")
+    st.set_page_config(page_title="Socra, giảng viên", layout="wide")
     inject_academic_css()
     render_teacher_dashboard(SocraApiClient())
