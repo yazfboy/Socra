@@ -15,3 +15,7 @@ pytest>=8.0.0
 
 # Web UI (Goi 5 Streamlit)
 streamlit>=1.38.0
+
+# ML & Evaluation (Goi 6)
+scikit-learn>=1.4.0
+matplotlib>=3.8.0

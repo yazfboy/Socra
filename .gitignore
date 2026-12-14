@@ -11,3 +11,6 @@ tmp_*/
 *.db-shm
 data/ml_sessions_log.csv
 data/uploads/
+data/sessions_*.csv
+data/ml_*.csv
+docs/pitch/ml_report/
