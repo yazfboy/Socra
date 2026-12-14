@@ -41,7 +41,7 @@
 - **Tách lớp UI chặt (`src/ui/api_client.py`) & thiết kế G5.2:** Trang Streamlit chỉ gọi `SocraApiClient`; nền trắng, xanh `#00629B`, chữ `#1C1D1F`; ẩn `subtopic` và đáp án chuẩn khỏi sinh viên khi đang thi; khóa nộp quá 600s do server quyết định.
 - **An toàn & Xác minh:** Parser SymPy không `eval`/`exec` (`< 1.5s`); Sanitizer chặn prompt injection & ẩn danh PII; phát hiện `EDGE_28` kích hoạt Tầng 3.
 - **Pipeline ML & Bảo mật Git:** Group CV theo `student_code_hash`, không tự ghi đè `src/core/scoring.py`; `.gitignore` chặn `.env`, DB (`*.db`, `docs/pitch/*.db`), video (`docs/pitch/*.mp4`), upload và dữ liệu phiên cục bộ khỏi GitHub.
-- **Gói tài nguyên Demo Chung kết (G6-06):** Video dự phòng Full HD `1920×1080` (`30fps`, H.264/MP4, `04:29`, `12.06 MB`) ghi trực tiếp từ Web App + Gemini API thật (Mở màn, `ALG_04` Hiểu vs `EDGE_28` bật Tầng 3, `CALC_01` Vision OCR thật + bẫy L'Hôpital, Dashboard Giảng viên), đồng bộ mốc giây với `docs/pitch/demo_voiceover_script.md` và `docs/pitch/demo_backup.db` (7 phiên đủ 3 mức, đường dẫn ảnh OCR tương đối di động).
+- **Gói tài nguyên Demo Chung kết (G6-06):** Video dự phòng Full HD `1920×1080` (`30fps`, H.264/MP4, `01:57`, `7.37 MB`) ghi trực tiếp từ Web App + Gemini API thật (Mở màn, `ALG_04` Hiểu vs `EDGE_28` bật Tầng 3, `CALC_01` Vision OCR thật + bẫy L'Hôpital, Dashboard Giảng viên), đồng bộ mốc giây với `docs/pitch/demo_voiceover_script.md` và `docs/pitch/demo_backup.db` (7 phiên đủ 3 mức, đường dẫn ảnh OCR tương đối di động).
 
 ## 5. Mock tạm / Nợ kỹ thuật / Điểm lệch `PLAN.md`
 - `PLAN.md` chưa lưu trong repo gốc; đối chiếu theo đặc tả Manager từng Phase và `STATUS.md`.
