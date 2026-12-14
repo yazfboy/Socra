@@ -339,3 +339,134 @@ def test_export_ml_csv_produces_clean_anonymized_dataset(tmp_path: Path) -> None
     assert row["within_10min_sla"] == "1"
     # Raw student code must NOT leak into CSV
     assert "B21DCCN999" not in row["student_code_hash"]
+
+
+# =============================================================================
+# G6-04: Gemini Key Pool Rotation, Secret Scrubbing & Duplicate Submit Guard
+# =============================================================================
+
+def test_gemini_key_pool_parses_plural_and_rotates_on_429(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.gemini_keys import (
+        call_with_gemini_key_rotation,
+        get_gemini_api_keys,
+        reset_rotation_state,
+        scrub_secrets,
+    )
+
+    reset_rotation_state()
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setenv(
+        "GEMINI_API_KEYS",
+        "your_placeholder_key, test_gemini_key_one_1234, test_gemini_key_two_5678",
+    )
+
+    keys = get_gemini_api_keys()
+    assert keys == ["test_gemini_key_one_1234", "test_gemini_key_two_5678"]
+
+    attempts: list[str] = []
+
+    def _flaky_call(api_key: str) -> str:
+        attempts.append(api_key)
+        if api_key == "test_gemini_key_one_1234":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: Quota exceeded")
+        return "ok-from-backup"
+
+    assert call_with_gemini_key_rotation(_flaky_call) == "ok-from-backup"
+    assert attempts == ["test_gemini_key_one_1234", "test_gemini_key_two_5678"]
+
+    # Next call should start directly from the healthy backup key
+    attempts.clear()
+    assert call_with_gemini_key_rotation(_flaky_call) == "ok-from-backup"
+    assert attempts == ["test_gemini_key_two_5678"]
+
+    # Non-rotatable 404 model error must NOT rotate uselessly
+    not_found_calls: list[str] = []
+
+    def _bad_model(api_key: str) -> str:
+        not_found_calls.append(api_key)
+        raise RuntimeError("404 NOT_FOUND: model does not exist")
+
+    with pytest.raises(RuntimeError, match="404 NOT_FOUND"):
+        call_with_gemini_key_rotation(_bad_model)
+    assert len(not_found_calls) == 1
+
+    # Secret scrubbing hides raw key patterns and query params
+    fake_gkey = "AIza" + "SyDummyKeyOne1234567890"
+    leaked = f"HTTP error at https://api.example?key={fake_gkey} failed"
+    redacted = scrub_secrets(leaked)
+    assert fake_gkey not in redacted
+    assert "[REDACTED_KEY]" in redacted
+    reset_rotation_state()
+
+
+def test_llm_grader_auto_selects_gemini_from_plural_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEYS", "test_pool_key_alpha_1234,test_pool_key_beta_5678")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "25")
+
+    client = LLMGraderClient()
+    assert client.provider == "gemini"
+    assert client.model == "gemini-3.5-flash-lite"
+    assert client.timeout_seconds == 25.0
+
+
+def test_submit_answer_blocked_when_session_ready_to_finish(tmp_path: Path) -> None:
+    engine = SocraEngine(
+        db_path=tmp_path / "dup_guard.db",
+        llm_client=LLMGraderClient(provider="mock"),
+        variant_seed=42,
+    )
+    start = engine.start_session(
+        user_id="sv_dup",
+        problem_id="CALC_01",
+        submitted_answer_latex="1",
+    )
+    t1 = engine.submit_answer(
+        session_id=start.session_id,
+        reasoning_text="Giới hạn có dạng vô định 0/0, tử và mẫu khả vi, đạo hàm mẫu khác 0.",
+        tier2_template_id="CALC_01_V1",
+    )
+    assert t1.next_variant is not None
+    t2 = engine.submit_answer(
+        session_id=start.session_id,
+        answer_latex=t1.next_variant.expected_answer_latex,
+        reasoning_text="Áp dụng quy tắc L'Hopital cho dạng vô định 0/0.",
+    )
+    assert t2.ready_to_finish is True
+    turn_count_before = len(engine.db.get_turns(start.session_id))
+
+    with pytest.raises(ValueError, match="ready to finish"):
+        engine.submit_answer(
+            session_id=start.session_id,
+            answer_latex="1",
+            reasoning_text="Gửi trùng sau khi đã đủ câu.",
+        )
+
+    assert len(engine.db.get_turns(start.session_id)) == turn_count_before
+
+
+def test_llm_grader_coerces_string_bools_and_latex_backslashes(tmp_path: Path) -> None:
+    def _quirky_llm(_sys: str, _usr: str) -> str:
+        return (
+            '{"score": "1", "reasoning_valid": "false", "detected_flaw": "Thiếu điều kiện", '
+            '"contradiction_detected": "true", "matched_keywords": "0/0", '
+            '"feedback": "Chú ý công thức \\frac{e^x-1}{x} khi x \\to 0."}'
+        )
+
+    engine = SocraEngine(
+        db_path=tmp_path / "coerce.db",
+        llm_client=LLMGraderClient(provider="gemini", custom_caller=_quirky_llm),
+        variant_seed=1,
+    )
+    start = engine.start_session(user_id="sv_c", problem_id="CALC_01", submitted_answer_latex="1")
+    t1 = engine.submit_answer(session_id=start.session_id, reasoning_text="Dạng 0/0.")
+    assert t1.rubric_eval.grader_source == "llm"
+    assert t1.rubric_eval.score == 1
+    assert t1.rubric_eval.reasoning_valid is False
+    assert t1.rubric_eval.contradiction_detected is True
+    assert t1.rubric_eval.matched_keywords == ["0/0"]

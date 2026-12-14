@@ -553,6 +553,11 @@ def _submit_turn(client: SocraApiClient, answer_latex: str, reasoning: str, spin
                 answer_latex=answer_latex.strip(),
                 reasoning_text=reasoning.strip(),
             )
+            is_live_fallback = (
+                not client.get_runtime_status()["is_mock"]
+                and resp.rubric_eval.grader_source != "llm"
+                and not resp.sanitize_result.blocked
+            )
             history.append(
                 {
                     "tier": tier,
@@ -566,6 +571,8 @@ def _submit_turn(client: SocraApiClient, answer_latex: str, reasoning: str, spin
                     "rubric_score": resp.rubric_eval.score,
                     "reasoning_valid": resp.rubric_eval.reasoning_valid,
                     "feedback": resp.rubric_eval.feedback,
+                    "grader_source": resp.rubric_eval.grader_source,
+                    "api_fallback": is_live_fallback,
                     "injection_flagged": resp.sanitize_result.is_injection,
                     "tier3_triggered": resp.tier3_triggered,
                     "tier3_reason": resp.tier3_reason,
@@ -715,6 +722,11 @@ def _render_last_outcome() -> None:
     if not history:
         return
     turn = history[-1]
+    if turn.get("api_fallback"):
+        st.info(
+            "Kết nối AI tạm gián đoạn ở lượt vừa rồi — hệ thống đã chuyển sang bộ chấm dự phòng "
+            "để phiên vấn đáp không bị mất dữ liệu."
+        )
     if turn["tier"] == 2 and turn["tier3_triggered"]:
         reasons = [r.strip() for r in str(turn["tier3_reason"] or "").split(",") if r.strip()]
         render_notice(
@@ -788,6 +800,12 @@ def _render_variant_form(client: SocraApiClient, tier: int) -> None:
 
 def _render_locked(client: SocraApiClient, finished: bool) -> None:
     """Answers are closed (all tiers done, or time is up); only finishing is left."""
+    history = st.session_state.get("sf_turn_history") or []
+    if history and history[-1].get("api_fallback"):
+        st.info(
+            "Kết nối AI tạm gián đoạn ở lượt vừa rồi — hệ thống đã chuyển sang bộ chấm dự phòng "
+            "để phiên vấn đáp không bị mất dữ liệu."
+        )
     if finished:
         icon, title = "check", "Bạn đã trả lời xong"
         text = "Bài đã khóa. Xem kết quả để biết mức độ hiểu và phần cần ôn lại."

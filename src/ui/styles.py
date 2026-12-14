@@ -20,6 +20,8 @@ import streamlit as st
 import streamlit.components.v1 as components
 from PIL import Image, ImageDraw
 
+from src.gemini_keys import scrub_secrets
+
 _THEME_CSS = Path(__file__).with_name("theme.css")
 
 # ---------------------------------------------------------------------------
@@ -255,15 +257,22 @@ def format_duration(milliseconds: object) -> str:
 
 
 def sanitize_error_message(exc: Exception) -> str:
-    """Turn a raw exception into what happened and what to do next."""
-    msg = str(exc or "").strip()
+    """Turn a raw exception into what happened and what to do next (never leaks API keys)."""
+    msg = scrub_secrets(str(exc or "").strip())
     low = msg.lower()
-    if "api_key" in low or "api key" in low or "unauthenticated" in low or "401" in low:
+    if "ready to finish" in low or "already completed" in low:
+        return "Phiên vấn đáp đã đủ câu trả lời. Hãy bấm **Xem kết quả** để hoàn tất."
+    if "api_key" in low or "api key" in low or "unauthenticated" in low or "401" in low or "403" in low:
         return (
             "API key chưa có hoặc không đúng. Điền key vào file `.env`, "
             "hoặc mở **Máy chấm** ở góc trên bên phải và chọn Mock để chạy không cần mạng."
         )
-    if "timeout" in low or "connection" in low or "network" in low or "503" in low:
+    if "429" in low or "resource_exhausted" in low or "quota" in low or "rate limit" in low:
+        return (
+            "Dịch vụ AI tạm chạm giới hạn lượt gọi (429). Đợi vài giây rồi bấm lại, "
+            "hoặc chuyển sang Mock trong mục **Máy chấm**."
+        )
+    if "timeout" in low or "connection" in low or "network" in low or "503" in low or "unavailable" in low:
         return "Mất kết nối tới dịch vụ chấm. Đợi vài giây rồi bấm lại nút vừa rồi."
     return f"Chưa làm được bước này: {msg or type(exc).__name__}. Bấm lại, nếu vẫn lỗi hãy báo giảng viên."
 

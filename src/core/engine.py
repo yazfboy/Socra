@@ -33,6 +33,12 @@ from src.core.prompts import (
 )
 from src.core.sanitizer import sanitize_input
 from src.core.scoring import compute_final_score, should_trigger_tier3
+from src.gemini_keys import (
+    call_with_gemini_key_rotation,
+    get_gemini_api_keys,
+    has_gemini_api_key,
+    scrub_secrets,
+)
 from src.schemas import (
     FinishSessionResponse,
     OcrResult,
@@ -49,9 +55,9 @@ from src.sympy_judge import generate_variant, verify_answer
 load_dotenv()
 
 DEFAULT_LLM_PROVIDER = "mock"
-DEFAULT_GEMINI_LLM_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_LLM_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_OPENAI_LLM_MODEL = "gpt-4o-mini"
-DEFAULT_LLM_TIMEOUT_SECONDS = 15.0
+DEFAULT_LLM_TIMEOUT_SECONDS = 20.0
 SESSION_SLA_MS = 10 * 60 * 1000.0  # 10 minutes (G4-05 target)
 
 # ---------------------------------------------------------------------------
@@ -102,8 +108,10 @@ def detect_math_fallacy(text: str) -> Optional[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
-    """Parse JSON object from LLM response, tolerating accidental markdown fences."""
-    cleaned = raw_text.strip()
+    """Parse JSON object from LLM response, tolerating markdown fences and raw LaTeX backslashes."""
+    cleaned = (raw_text or "").strip()
+    if not cleaned:
+        raise ValueError("Empty response from LLM grader")
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned)
@@ -111,17 +119,66 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     end = cleaned.rfind("}")
     if start != -1 and end != -1 and end > start:
         cleaned = cleaned[start : end + 1]
-    return json.loads(cleaned)
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        repaired = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", cleaned)
+        parsed = json.loads(repaired)
+    if not isinstance(parsed, dict):
+        raise ValueError("LLM grader JSON root must be an object")
+    return parsed
+
+
+def _coerce_bool(value: Any, default: bool) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    s = str(value).strip().lower()
+    if s in ("true", "1", "yes"):
+        return True
+    if s in ("false", "0", "no"):
+        return False
+    return default
+
+
+def _coerce_score(value: Any, default: int = 0) -> int:
+    try:
+        return max(0, min(2, int(round(float(value)))))
+    except (TypeError, ValueError):
+        return max(0, min(2, default))
+
+
+def _coerce_str_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(x).strip() for x in value if str(x).strip()]
+    if isinstance(value, str) and value.strip():
+        return [value.strip()]
+    return []
+
+
+def _resolve_llm_timeout(timeout_seconds: Optional[float]) -> float:
+    if timeout_seconds is not None:
+        return max(1.0, float(timeout_seconds))
+    raw = (os.getenv("LLM_TIMEOUT_SECONDS") or "").strip()
+    if raw:
+        try:
+            return max(1.0, float(raw))
+        except ValueError:
+            pass
+    return DEFAULT_LLM_TIMEOUT_SECONDS
 
 
 class LLMGraderClient:
-    """Thin LLM wrapper supporting Gemini, OpenAI, and deterministic offline fallback."""
+    """Thin LLM wrapper supporting Gemini (with key rotation), OpenAI, and deterministic offline fallback."""
 
     def __init__(
         self,
         provider: Optional[str] = None,
         model: Optional[str] = None,
-        timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS,
+        timeout_seconds: Optional[float] = None,
         custom_caller: Optional[Callable[[str, str], str]] = None,
     ) -> None:
         env_provider = os.getenv("LLM_PROVIDER", "").strip().lower()
@@ -129,9 +186,9 @@ class LLMGraderClient:
             self.provider = provider.strip().lower()
         elif env_provider:
             self.provider = env_provider
-        elif os.getenv("GEMINI_API_KEY") and not os.getenv("GEMINI_API_KEY", "").startswith("your_"):
+        elif has_gemini_api_key():
             self.provider = "gemini"
-        elif os.getenv("OPENAI_API_KEY") and not os.getenv("OPENAI_API_KEY", "").startswith("your_"):
+        elif os.getenv("OPENAI_API_KEY") and not os.getenv("OPENAI_API_KEY", "").strip().lower().startswith("your_"):
             self.provider = "openai"
         else:
             self.provider = DEFAULT_LLM_PROVIDER
@@ -145,11 +202,13 @@ class LLMGraderClient:
         else:
             self.model = DEFAULT_GEMINI_LLM_MODEL
 
-        self.timeout_seconds = timeout_seconds
+        self.timeout_seconds = _resolve_llm_timeout(timeout_seconds)
         self._custom_caller = custom_caller
+        self.last_error: Optional[str] = None
 
     def call_json(self, system_prompt: str, user_prompt: str) -> tuple[Optional[dict[str, Any]], float]:
         """Call configured LLM and return (parsed_json_or_None, latency_ms)."""
+        self.last_error = None
         if self.provider == "mock" and self._custom_caller is None:
             return None, 0.0
 
@@ -167,7 +226,8 @@ class LLMGraderClient:
             parsed = _extract_json_object(raw)
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return parsed, latency_ms
-        except Exception:
+        except Exception as exc:
+            self.last_error = scrub_secrets(f"{type(exc).__name__}: {exc}")
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return None, latency_ms
 
@@ -175,21 +235,29 @@ class LLMGraderClient:
         from google import genai
         from google.genai import types
 
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        if not api_key or api_key.startswith("your_"):
-            raise RuntimeError("Missing GEMINI_API_KEY")
-        client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model=self.model,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=0.0,
-                max_output_tokens=256,
-                response_mime_type="application/json",
-            ),
-        )
-        return response.text or "{}"
+        keys = get_gemini_api_keys()
+        if not keys:
+            raise RuntimeError("Missing GEMINI_API_KEY / GEMINI_API_KEYS")
+
+        timeout_ms = int(self.timeout_seconds * 1000)
+        http_opts = types.HttpOptions(timeout=timeout_ms)
+
+        def _invoke(api_key: str) -> str:
+            client = genai.Client(api_key=api_key, http_options=http_opts)
+            response = client.models.generate_content(
+                model=self.model,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=0.0,
+                    max_output_tokens=1024,
+                    response_mime_type="application/json",
+                    http_options=http_opts,
+                ),
+            )
+            return response.text or "{}"
+
+        return call_with_gemini_key_rotation(_invoke, keys=keys)
 
     def _call_openai(self, system_prompt: str, user_prompt: str) -> str:
         from openai import OpenAI
@@ -456,10 +524,11 @@ class SocraEngine:
         llm_json, latency_ms = self.llm.call_json(SOCRA_GRADER_SYSTEM_PROMPT, prompt)
 
         if llm_json is not None and "score" in llm_json:
-            score = max(0, min(2, int(llm_json.get("score", 0))))
-            reasoning_valid = bool(llm_json.get("reasoning_valid", score >= 1))
-            contradiction = bool(llm_json.get("contradiction_detected", False))
-            flaw = llm_json.get("detected_flaw")
+            score = _coerce_score(llm_json.get("score"), default=0)
+            reasoning_valid = _coerce_bool(llm_json.get("reasoning_valid"), default=(score >= 1))
+            contradiction = _coerce_bool(llm_json.get("contradiction_detected"), default=False)
+            flaw_raw = llm_json.get("detected_flaw")
+            flaw = str(flaw_raw).strip() if flaw_raw not in (None, "", "null") else None
             if fallacy is not None:
                 reasoning_valid = False
                 contradiction = True
@@ -471,7 +540,7 @@ class SocraEngine:
                 reasoning_valid=reasoning_valid,
                 detected_flaw=flaw,
                 contradiction_detected=contradiction,
-                matched_keywords=list(llm_json.get("matched_keywords") or []),
+                matched_keywords=_coerce_str_list(llm_json.get("matched_keywords")),
                 feedback=str(llm_json.get("feedback") or ""),
                 grader_source="llm",
                 latency_ms=latency_ms,
@@ -501,10 +570,14 @@ class SocraEngine:
         llm_json, latency_ms = self.llm.call_json(SOCRA_GRADER_SYSTEM_PROMPT, prompt)
 
         if llm_json is not None and "reasoning_valid" in llm_json:
-            score = max(0, min(2, int(llm_json.get("score", 2 if sympy_result.status == "correct" else 0))))
-            reasoning_valid = bool(llm_json.get("reasoning_valid", True))
-            contradiction = bool(llm_json.get("contradiction_detected", False))
-            flaw = llm_json.get("detected_flaw")
+            score = _coerce_score(
+                llm_json.get("score"),
+                default=(2 if sympy_result.status == "correct" else 0),
+            )
+            reasoning_valid = _coerce_bool(llm_json.get("reasoning_valid"), default=True)
+            contradiction = _coerce_bool(llm_json.get("contradiction_detected"), default=False)
+            flaw_raw = llm_json.get("detected_flaw")
+            flaw = str(flaw_raw).strip() if flaw_raw not in (None, "", "null") else None
             if fallacy is not None:
                 reasoning_valid = False
                 contradiction = True
@@ -516,7 +589,7 @@ class SocraEngine:
                 reasoning_valid=reasoning_valid,
                 detected_flaw=flaw,
                 contradiction_detected=contradiction,
-                matched_keywords=list(llm_json.get("matched_keywords") or []),
+                matched_keywords=_coerce_str_list(llm_json.get("matched_keywords")),
                 feedback=str(llm_json.get("feedback") or ""),
                 grader_source="llm",
                 latency_ms=latency_ms,
@@ -663,6 +736,10 @@ class SocraEngine:
             raise ValueError(f"Session not found: {session_id!r}")
         if session["status"] != "in_progress":
             raise ValueError(f"Session {session_id!r} is already {session['status']!r}")
+        if session.get("ready_to_finish"):
+            raise ValueError(
+                f"Session {session_id!r} is already ready to finish; call finish_session() instead."
+            )
 
         problem = self.db.get_problem(session["problem_id"])
         assert problem is not None

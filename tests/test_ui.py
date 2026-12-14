@@ -424,3 +424,33 @@ def test_result_page_explains_tiers_left_unanswered():
     items = _collect_weaknesses({"injection_count": 0}, breakdown, turns=[])
     assert len(items) == 2
     assert all("chưa trả lời" in item for item in items)
+
+
+def test_runtime_status_reads_plural_gemini_keys_and_sanitizes_errors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from src.ui.styles import sanitize_error_message
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OCR_PROVIDER", raising=False)
+    fake_key_1 = "AIza" + "SyUiTestKeyOne1234567890"
+    fake_key_2 = "AIza" + "SyUiTestKeyTwo1234567890"
+    monkeypatch.setenv("GEMINI_API_KEYS", f"{fake_key_1},{fake_key_2}")
+
+    client = SocraApiClient(db_path=tmp_path / "runtime.db", llm_provider="mock")
+    status = client.get_runtime_status()
+    assert status["ocr_provider"] == "gemini"
+    assert status["ocr_api_ready"] is True
+
+    msg_429 = sanitize_error_message(RuntimeError("429 RESOURCE_EXHAUSTED"))
+    assert "429" in msg_429 or "giới hạn" in msg_429
+
+    msg_dup = sanitize_error_message(ValueError("Session 's1' is already ready to finish"))
+    assert "Xem kết quả" in msg_dup
+
+    msg_secret = sanitize_error_message(
+        RuntimeError(f"Unexpected failure using key={fake_key_1}")
+    )
+    assert fake_key_1 not in msg_secret
