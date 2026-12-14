@@ -14,3 +14,5 @@ data/uploads/
 data/sessions_*.csv
 data/ml_*.csv
 docs/pitch/ml_report/
+docs/pitch/*.mp4
+docs/pitch/*.db
