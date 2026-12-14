@@ -252,6 +252,71 @@ class SocraApiClient:
         return self._engine.finish_session(session_id=session_id)
 
     # ------------------------------------------------------------------
+    # Teacher Management: Student Roster, Mandatory Questions & Final Grade
+    # ------------------------------------------------------------------
+
+    def add_student(
+        self,
+        user_id: str,
+        full_name: str = "",
+        class_name: str = "",
+    ) -> dict[str, Any]:
+        """Register or update a student in the Teacher class roster."""
+        return self.db.register_student(
+            user_id=user_id,
+            full_name=full_name,
+            class_name=class_name,
+        )
+
+    def get_student(self, user_id: str) -> Optional[dict[str, Any]]:
+        """Look up a registered student profile by ID."""
+        return self.db.get_user(user_id)
+
+    def list_students(
+        self,
+        class_name: Optional[str] = None,
+        search_query: str = "",
+    ) -> list[dict[str, Any]]:
+        """List registered students with their latest session outcomes."""
+        return self.db.list_students(class_name=class_name, search_query=search_query)
+
+    def set_problem_question_policy(
+        self,
+        problem_id: str,
+        is_mandatory: bool = False,
+        pinned_tier2_template_id: Optional[str] = None,
+        pinned_tier3_template_id: Optional[str] = None,
+        custom_tier1_question: str = "",
+    ) -> dict[str, Any]:
+        """Mark a problem as mandatory and/or pin specific Tier 1/2/3 questions to always ask."""
+        return self.db.set_problem_question_policy(
+            problem_id=problem_id,
+            is_mandatory=is_mandatory,
+            pinned_tier2_template_id=pinned_tier2_template_id,
+            pinned_tier3_template_id=pinned_tier3_template_id,
+            custom_tier1_question=custom_tier1_question,
+        )
+
+    def set_teacher_decision(
+        self,
+        session_id: str,
+        teacher_level: str,
+        teacher_score_10: float,
+        teacher_note: str = "",
+    ) -> dict[str, Any]:
+        """Save the teacher's authoritative final understanding level and 10-point score."""
+        return self.db.set_teacher_decision(
+            session_id=session_id,
+            teacher_level=teacher_level,
+            teacher_score_10=teacher_score_10,
+            teacher_note=teacher_note,
+        )
+
+    def clear_teacher_decision(self, session_id: str) -> dict[str, Any]:
+        """Reset a session's teacher override back to the AI recommendation."""
+        return self.db.clear_teacher_decision(session_id=session_id)
+
+    # ------------------------------------------------------------------
     # Teacher Dashboard Read Queries (via Goi 4 Database API only)
     # ------------------------------------------------------------------
 
@@ -271,7 +336,12 @@ class SocraApiClient:
         for row in rows:
             if subject and row.get("subject") != subject:
                 continue
-            if level and row.get("understanding_level") != level:
+
+            eval_row = self.db.get_evaluation(row["session_id"]) or {}
+            ai_level = row.get("understanding_level")
+            teacher_level = eval_row.get("teacher_level")
+            effective_level = teacher_level or ai_level
+            if level and effective_level != level:
                 continue
 
             contradiction_flags = json.loads(row.get("contradiction_flags_json") or "[]")
@@ -287,11 +357,20 @@ class SocraApiClient:
             if only_flagged and not has_alert:
                 continue
 
-            eval_row = self.db.get_evaluation(row["session_id"]) or {}
             user_id = eval_row.get("user_id") or row.get("student_code_hash", "")[:10]
+            user_row = self.db.get_user(user_id) or {}
 
             item = dict(row)
             item["user_id"] = user_id
+            item["student_full_name"] = user_row.get("full_name", "")
+            item["student_class_name"] = user_row.get("class_name", "")
+            item["ai_understanding_level"] = ai_level
+            item["understanding_level"] = effective_level
+            item["teacher_level"] = teacher_level
+            item["teacher_score_10"] = eval_row.get("teacher_score_10")
+            item["teacher_note"] = eval_row.get("teacher_note", "")
+            item["teacher_decided_at"] = eval_row.get("teacher_decided_at")
+            item["is_teacher_decided"] = bool(teacher_level)
             item["contradiction_flags"] = contradiction_flags
             item["ocr_error_flags"] = ocr_error_flags
             item["tier3_triggered"] = bool(row.get("tier3_triggered"))
@@ -301,7 +380,15 @@ class SocraApiClient:
             if q:
                 haystack = " ".join(
                     str(item.get(k) or "")
-                    for k in ("session_id", "user_id", "student_code_hash", "problem_id", "topic")
+                    for k in (
+                        "session_id",
+                        "user_id",
+                        "student_full_name",
+                        "student_class_name",
+                        "student_code_hash",
+                        "problem_id",
+                        "topic",
+                    )
                 ).lower()
                 if q not in haystack:
                     continue
@@ -323,9 +410,11 @@ class SocraApiClient:
         turns = self.db.get_turns(session_id)
         evaluation = self.db.get_evaluation(session_id)
         problem = self.db.get_problem(session["problem_id"])
+        student = self.db.get_user(session["user_id"]) or {}
         return {
             "session": session,
             "problem": problem,
             "turns": turns,
             "evaluation": evaluation,
+            "student": student,
         }

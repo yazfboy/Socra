@@ -1024,6 +1024,7 @@ footer {
 .sc-chip.is-hieu { color: var(--sc-hieu-ink); background: var(--sc-hieu-tint); }
 .sc-chip.is-chuachac { color: var(--sc-chuachac-ink); background: var(--sc-chuachac-tint); }
 .sc-chip.is-chuahieu { color: var(--sc-chuahieu-ink); background: var(--sc-chuahieu-tint); }
+.sc-chip.is-blue { color: var(--sc-blue-deep); background: #DCEEF8; border: 1px solid #B5D7EB; }
 
 .sc-chiprow {
   display: flex;
@@ -1221,6 +1222,41 @@ footer {
 
 .sc-flagline .sc-ico { margin-top: 0.1875rem; }
 .sc-overview .sc-flagline { margin-top: 0.75rem; }
+
+.st-key-sc_tabs_teacher_nav {
+  margin-top: 1.25rem;
+}
+
+.sc-meta-row {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: var(--sc-ink-soft);
+}
+
+.sc-decision-banner {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.875rem 1.125rem;
+  border-left: 3px solid var(--sc-blue);
+  background: var(--sc-mist);
+  color: var(--sc-ink);
+}
+
+.sc-decision-banner strong { font-weight: 600; color: var(--sc-blue-deep); }
+.sc-decision-banner span { font-size: 0.9375rem; color: var(--sc-ink); }
+.sc-decision-banner small { font-size: 0.8125rem; color: var(--sc-ink-soft); }
+
+.sc-variant-preview {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--sc-line-soft);
+  background: #FFFFFF;
+}
+
+.st-key-sc_card_roster_add {
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--sc-line);
+  background: #FFFFFF;
+}
 
 .st-key-sc_filters {
   align-items: flex-end;

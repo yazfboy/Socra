@@ -69,13 +69,42 @@ class Database:
             self._memory_conn = None
 
     def init_db(self, schema_path: Path = SCHEMA_PATH) -> None:
-        """Create all 5 tables and indexes from schema.sql."""
+        """Create all 5 tables and indexes from schema.sql, and migrate legacy DBs safely."""
         sql = Path(schema_path).read_text(encoding="utf-8")
         with self.connect() as conn:
             conn.executescript(sql)
+            self._migrate_columns(conn)
+
+    @staticmethod
+    def _migrate_columns(conn: sqlite3.Connection) -> None:
+        """Idempotently add new columns when opening an older SQLite database."""
+        migrations: list[tuple[str, str, str]] = [
+            ("users", "full_name", "TEXT NOT NULL DEFAULT ''"),
+            ("users", "class_name", "TEXT NOT NULL DEFAULT ''"),
+            ("problems", "is_mandatory", "INTEGER NOT NULL DEFAULT 0"),
+            ("problems", "pinned_tier2_template_id", "TEXT"),
+            ("problems", "pinned_tier3_template_id", "TEXT"),
+            ("problems", "custom_tier1_question", "TEXT NOT NULL DEFAULT ''"),
+            (
+                "evaluations",
+                "teacher_level",
+                "TEXT CHECK (teacher_level IS NULL OR teacher_level IN ('Hieu', 'ChuaChac', 'ChuaHieu'))",
+            ),
+            ("evaluations", "teacher_score_10", "REAL"),
+            ("evaluations", "teacher_note", "TEXT NOT NULL DEFAULT ''"),
+            ("evaluations", "teacher_decided_at", "TEXT"),
+        ]
+        existing_cache: dict[str, set[str]] = {}
+        for table, column, ddl in migrations:
+            if table not in existing_cache:
+                cols = conn.execute(f"PRAGMA table_info({table})").fetchall()
+                existing_cache[table] = {str(r["name"]) for r in cols}
+            if column not in existing_cache[table]:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+                existing_cache[table].add(column)
 
     # ------------------------------------------------------------------
-    # Users (PII-safe)
+    # Users & Student Roster (PII-safe for ML export)
     # ------------------------------------------------------------------
 
     def upsert_user(
@@ -83,22 +112,136 @@ class Database:
         user_id: str,
         student_code: Optional[str] = None,
         display_name_redacted: str = "[STUDENT]",
+        full_name: Optional[str] = None,
+        class_name: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Insert or return an anonymized user record."""
-        code_hash = hash_identifier(student_code or user_id)
+        """Insert or return a user record (preserves existing roster metadata if omitted)."""
+        clean_uid = (user_id or "").strip()
+        if not clean_uid:
+            raise ValueError("user_id must be non-empty")
+        code_hash = hash_identifier(student_code or clean_uid)
         now = utc_now_iso()
         with self.connect() as conn:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO users (user_id, student_code_hash, display_name_redacted, created_at)
-                VALUES (?, ?, ?, ?)
+                INSERT OR IGNORE INTO users (
+                    user_id, student_code_hash, display_name_redacted, full_name, class_name, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (user_id, code_hash, display_name_redacted, now),
+                (
+                    clean_uid,
+                    code_hash,
+                    display_name_redacted,
+                    (full_name or "").strip(),
+                    (class_name or "").strip(),
+                    now,
+                ),
             )
+            if full_name is not None or class_name is not None:
+                updates: list[str] = []
+                params: list[Any] = []
+                if full_name is not None:
+                    updates.append("full_name = ?")
+                    params.append(full_name.strip())
+                if class_name is not None:
+                    updates.append("class_name = ?")
+                    params.append(class_name.strip())
+                params.append(clean_uid)
+                conn.execute(
+                    f"UPDATE users SET {', '.join(updates)} WHERE user_id = ?",
+                    params,
+                )
             row = conn.execute(
-                "SELECT * FROM users WHERE user_id = ?", (user_id,)
+                "SELECT * FROM users WHERE user_id = ?", (clean_uid,)
             ).fetchone()
         return dict(row) if row else {}
+
+    def get_user(self, user_id: str) -> Optional[dict[str, Any]]:
+        """Fetch a registered user record by user_id."""
+        clean_uid = (user_id or "").strip()
+        if not clean_uid:
+            return None
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE user_id = ?", (clean_uid,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def register_student(
+        self,
+        user_id: str,
+        full_name: str = "",
+        class_name: str = "",
+        student_code: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Register or update a student in the class roster."""
+        clean_uid = (user_id or "").strip()
+        if not clean_uid:
+            raise ValueError("Mã sinh viên không được để trống.")
+        return self.upsert_user(
+            user_id=clean_uid,
+            student_code=student_code or clean_uid,
+            full_name=full_name,
+            class_name=class_name,
+        )
+
+    def list_students(
+        self,
+        class_name: Optional[str] = None,
+        search_query: str = "",
+    ) -> list[dict[str, Any]]:
+        """List all registered students with their latest oral exam summary."""
+        sql = """
+        SELECT
+            u.user_id,
+            u.student_code_hash,
+            u.full_name,
+            u.class_name,
+            u.created_at,
+            COUNT(e.session_id) AS completed_sessions,
+            (
+                SELECT e2.problem_id FROM evaluations e2
+                WHERE e2.user_id = u.user_id
+                ORDER BY e2.created_at DESC LIMIT 1
+            ) AS latest_problem_id,
+            (
+                SELECT COALESCE(e2.teacher_level, e2.understanding_level) FROM evaluations e2
+                WHERE e2.user_id = u.user_id
+                ORDER BY e2.created_at DESC LIMIT 1
+            ) AS latest_level,
+            (
+                SELECT e2.final_score FROM evaluations e2
+                WHERE e2.user_id = u.user_id
+                ORDER BY e2.created_at DESC LIMIT 1
+            ) AS latest_ai_score,
+            (
+                SELECT e2.teacher_score_10 FROM evaluations e2
+                WHERE e2.user_id = u.user_id
+                ORDER BY e2.created_at DESC LIMIT 1
+            ) AS latest_teacher_score_10
+        FROM users u
+        LEFT JOIN evaluations e ON e.user_id = u.user_id
+        GROUP BY u.user_id
+        ORDER BY u.created_at DESC, u.user_id ASC
+        """
+        with self.connect() as conn:
+            rows = [dict(r) for r in conn.execute(sql).fetchall()]
+
+        q = (search_query or "").strip().lower()
+        cls_filter = (class_name or "").strip()
+        filtered: list[dict[str, Any]] = []
+        for row in rows:
+            if cls_filter and cls_filter != "all" and row.get("class_name", "") != cls_filter:
+                continue
+            if q:
+                hay = " ".join(
+                    str(row.get(k) or "") for k in ("user_id", "full_name", "class_name", "latest_problem_id")
+                ).lower()
+                if q not in hay:
+                    continue
+            filtered.append(row)
+        return filtered
 
     # ------------------------------------------------------------------
     # Problems (synced from Goi 1 JSON banks)
@@ -172,6 +315,8 @@ class Database:
         d["solution_steps_latex"] = json.loads(d.pop("solution_steps_json") or "[]")
         d["rubric"] = json.loads(d.pop("rubric_json") or "{}")
         d["variant_templates"] = json.loads(d.pop("variant_templates_json") or "[]")
+        d["is_mandatory"] = bool(d.get("is_mandatory", 0))
+        d["custom_tier1_question"] = d.get("custom_tier1_question") or ""
         return d
 
     def list_problems(self, subject: Optional[str] = None) -> list[dict[str, Any]]:
@@ -192,8 +337,50 @@ class Database:
             d["solution_steps_latex"] = json.loads(d.pop("solution_steps_json") or "[]")
             d["rubric"] = json.loads(d.pop("rubric_json") or "{}")
             d["variant_templates"] = json.loads(d.pop("variant_templates_json") or "[]")
+            d["is_mandatory"] = bool(d.get("is_mandatory", 0))
+            d["custom_tier1_question"] = d.get("custom_tier1_question") or ""
             results.append(d)
         return results
+
+    def set_problem_question_policy(
+        self,
+        problem_id: str,
+        is_mandatory: bool = False,
+        pinned_tier2_template_id: Optional[str] = None,
+        pinned_tier3_template_id: Optional[str] = None,
+        custom_tier1_question: str = "",
+    ) -> dict[str, Any]:
+        """Pin mandatory question settings for a problem (teacher control)."""
+        problem = self.get_problem(problem_id)
+        if problem is None:
+            raise ValueError(f"Unknown problem_id: {problem_id!r}")
+
+        templates = problem.get("variant_templates") or []
+        t2_ids = {t["template_id"] for t in templates if int(t.get("tier", 0)) == 2}
+        t3_ids = {t["template_id"] for t in templates if int(t.get("tier", 0)) == 3}
+
+        clean_t2 = (pinned_tier2_template_id or "").strip() or None
+        clean_t3 = (pinned_tier3_template_id or "").strip() or None
+        clean_t1 = (custom_tier1_question or "").strip()
+
+        if clean_t2 is not None and clean_t2 not in t2_ids:
+            raise ValueError(f"Invalid Tier 2 template_id {clean_t2!r} for {problem_id}")
+        if clean_t3 is not None and clean_t3 not in t3_ids:
+            raise ValueError(f"Invalid Tier 3 template_id {clean_t3!r} for {problem_id}")
+
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE problems
+                SET is_mandatory = ?,
+                    pinned_tier2_template_id = ?,
+                    pinned_tier3_template_id = ?,
+                    custom_tier1_question = ?
+                WHERE problem_id = ?
+                """,
+                (int(bool(is_mandatory)), clean_t2, clean_t3, clean_t1, problem_id),
+            )
+        return self.get_problem(problem_id) or {}
 
     # ------------------------------------------------------------------
     # Sessions
@@ -441,7 +628,63 @@ class Database:
         d["tier3_triggered"] = bool(d.get("tier3_triggered", 0))
         d["contradiction_flags"] = json.loads(d.pop("contradiction_flags_json") or "[]")
         d["ocr_error_flags"] = json.loads(d.pop("ocr_error_flags_json") or "[]")
+        d["teacher_note"] = d.get("teacher_note") or ""
         return d
+
+    def set_teacher_decision(
+        self,
+        session_id: str,
+        teacher_level: str,
+        teacher_score_10: float,
+        teacher_note: str = "",
+    ) -> dict[str, Any]:
+        """Persist the teacher's authoritative final understanding level and 10-point score."""
+        if teacher_level not in ("Hieu", "ChuaChac", "ChuaHieu"):
+            raise ValueError(f"Invalid teacher_level: {teacher_level!r}")
+        try:
+            score_val = round(float(teacher_score_10), 2)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Điểm cuối phải là số hợp lệ trong khoảng 0 đến 10.") from exc
+        if score_val < 0.0 or score_val > 10.0:
+            raise ValueError("Điểm cuối phải nằm trong khoảng từ 0.0 đến 10.0.")
+
+        existing = self.get_evaluation(session_id)
+        if existing is None:
+            raise ValueError(f"Evaluation not found for session_id: {session_id!r}")
+
+        decided_at = utc_now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE evaluations
+                SET teacher_level = ?,
+                    teacher_score_10 = ?,
+                    teacher_note = ?,
+                    teacher_decided_at = ?
+                WHERE session_id = ?
+                """,
+                (teacher_level, score_val, (teacher_note or "").strip(), decided_at, session_id),
+            )
+        return self.get_evaluation(session_id) or {}
+
+    def clear_teacher_decision(self, session_id: str) -> dict[str, Any]:
+        """Revert teacher override back to the system's automatic evaluation."""
+        existing = self.get_evaluation(session_id)
+        if existing is None:
+            raise ValueError(f"Evaluation not found for session_id: {session_id!r}")
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE evaluations
+                SET teacher_level = NULL,
+                    teacher_score_10 = NULL,
+                    teacher_note = '',
+                    teacher_decided_at = NULL
+                WHERE session_id = ?
+                """,
+                (session_id,),
+            )
+        return self.get_evaluation(session_id) or {}
 
     def fetch_ml_export_rows(self) -> list[dict[str, Any]]:
         """Query joined, anonymized session+evaluation+problem+turn metrics for Goi 6 ML."""

@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS users (
     user_id TEXT PRIMARY KEY,
     student_code_hash TEXT NOT NULL,
     display_name_redacted TEXT NOT NULL DEFAULT '[STUDENT]',
+    full_name TEXT NOT NULL DEFAULT '',
+    class_name TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -25,6 +27,10 @@ CREATE TABLE IF NOT EXISTS problems (
     solution_steps_json TEXT NOT NULL DEFAULT '[]',
     rubric_json TEXT NOT NULL DEFAULT '{}',
     variant_templates_json TEXT NOT NULL DEFAULT '[]',
+    is_mandatory INTEGER NOT NULL DEFAULT 0,
+    pinned_tier2_template_id TEXT,
+    pinned_tier3_template_id TEXT,
+    custom_tier1_question TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -102,6 +108,10 @@ CREATE TABLE IF NOT EXISTS evaluations (
     total_duration_ms REAL NOT NULL DEFAULT 0.0,
     total_llm_latency_ms REAL NOT NULL DEFAULT 0.0,
     summary_feedback TEXT NOT NULL DEFAULT '',
+    teacher_level TEXT CHECK (teacher_level IS NULL OR teacher_level IN ('Hieu', 'ChuaChac', 'ChuaHieu')),
+    teacher_score_10 REAL,
+    teacher_note TEXT NOT NULL DEFAULT '',
+    teacher_decided_at TEXT,
     created_at TEXT NOT NULL,
     FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(user_id),

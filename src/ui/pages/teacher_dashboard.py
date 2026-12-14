@@ -1,15 +1,17 @@
-"""Teacher Dashboard for Socra (Goi 5).
+"""Teacher Dashboard for Socra (Goi 5 + Teacher Management Controls).
 
-Reads real persisted sessions from SQLite exclusively via `SocraApiClient`:
+Reads and persists real data in SQLite exclusively via `SocraApiClient`:
 - Class-wide overview segmented by 3 understanding levels (Hiểu / Chưa chắc / Chưa hiểu)
-- One filter row (level, subject, search, warnings) above everything it scopes
-- Session list beside the full auditable evidence of the selected session: every
-  Tier 1/2/3 turn, SymPy verdicts, rubric feedback, the original submission, OCR
+- View 1 (`Kết quả & chốt điểm`): Filter sessions, inspect full auditable evidence
+  (Tier 1/2/3 turns, SymPy verdicts, OCR) and record the teacher's authoritative final grade
+- View 2 (`Danh sách sinh viên`): Add students to the class roster and track progress
+- View 3 (`Câu hỏi bắt buộc`): Mark mandatory problems and pin specific Tier 1/2/3 questions
 """
 
 from __future__ import annotations
 
 import html
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -19,6 +21,7 @@ import streamlit as st
 
 from src.ui.api_client import SocraApiClient
 from src.ui.styles import (
+    DIFFICULTY_LABELS,
     FLAG_META,
     LEVEL_META,
     SUBJECT_LABELS,
@@ -39,6 +42,7 @@ from src.ui.styles import (
     level_tag,
     plain_markdown,
     quote_markdown,
+    sanitize_error_message,
     score_table_html,
     scroll_to_top,
     student_feedback,
@@ -51,32 +55,135 @@ _SUBMISSION_MODE_LABELS: dict[str, str] = {
     "hybrid": "Nộp ảnh, có sửa bản đọc",
 }
 
+_TEACHER_VIEWS: dict[str, str] = {
+    "sessions": "Kết quả & chốt điểm",
+    "students": "Danh sách sinh viên",
+    "questions": "Câu hỏi bắt buộc",
+}
+
+_CHANGE_TYPE_LABELS: dict[str, str] = {
+    "xet_truong_hop_suy_bien": "Xét trường hợp suy biến (bẫy EDGE_28)",
+    "mat_dang_vo_dinh": "Làm mất dạng vô định 0/0",
+    "kronecker_capelli": "Định lý Kronecker–Capelli",
+    "doi_tham_so": "Đổi tham số",
+    "bai_toan_nguoc": "Bài toán ngược tìm tham số",
+    "doi_phan_tu": "Đổi phần tử ma trận",
+    "tinh_chat_dinh_thuc": "Tính chất định thức det(kA)",
+    "ket_hop_bien_doi_hang_va_chuyen_vi": "Biến đổi hàng & chuyển vị",
+    "dieu_kien_suy_bien": "Điều kiện suy biến",
+    "phuong_trinh_ma_tran": "Phương trình ma trận",
+    "doi_phan_tu_lam_tang_hang": "Đổi phần tử làm tăng hạng",
+    "doi_bac_mau": "Đổi bậc mẫu số",
+    "doi_bac": "Đổi bậc biểu thức",
+    "tinh_gia_tri_dao_ham": "Tính giá trị đạo hàm tại điểm",
+    "tiep_tuyen_ngang_bai_toan_nguoc": "Tiếp tuyến ngang (bài toán ngược)",
+    "dao_thu_tu_ham_hop": "Đảo thứ tự hàm hợp",
+    "bai_toan_nguoc_tai_diem": "Bài toán ngược tại điểm",
+    "tang_bac": "Tăng bậc tích phân",
+    "nguyen_ham_co_dieu_kien_dau": "Nguyên hàm có điều kiện đầu",
+    "doi_can": "Đổi cận tích phân",
+    "tim_can_tich_phan": "Tìm cận tích phân",
+    "chuyen_sang_phan_ky": "Chuyển sang tích phân phân kỳ",
+    "doi_loai_suy_rong": "Đổi sang suy rộng loại 2",
+    "doi_he_co_det_bang_1": "Đổi hệ số (det = 1)",
+    "lam_he_suy_bien": "Làm hệ suy biến",
+    "nghiem_rieng_he_vo_so_nghiem": "Nghiệm riêng hệ vô số nghiệm",
+    "bieu_dien_tuyen_tinh": "Biểu diễn tổ hợp tuyến tính",
+    "dieu_kien_so_chieu": "Điều kiện số chiều không gian nghiệm",
+    "toa_do_trong_co_so_nghiem": "Tọa độ trong cơ sở nghiệm",
+    "doi_vecto": "Đổi vectơ mục tiêu",
+    "doi_thu_tu_co_so": "Đổi thứ tự cơ sở",
+    "bai_toan_nguoc_toa_do": "Bài toán ngược tọa độ",
+}
+
+
+def _change_type_label(code: str) -> str:
+    return _CHANGE_TYPE_LABELS.get(code, (code or "").replace("_", " ").capitalize())
+
 # Dark enough to read as text on white; theme.css holds the same values.
 _LEVEL_TEXT_COLORS = {"Hiểu": "#0E6447", "Chưa chắc": "#7A4D00", "Chưa hiểu": "#8E1717"}
 
 _HEADER_HEIGHT = 38  # 36px header row and 1px border on each side
 _ROW_HEIGHT = 40
 _MAX_VISIBLE_ROWS = 12  # the whole list stays on a 768px-high laptop screen
+_PLACEHOLDER_RE = re.compile(r"\[\[([A-Za-z_][A-Za-z0-9_]*)\]\]")
+
+
+def _format_score_10(value: object) -> str:
+    val = round(float(value or 0.0), 1)
+    return f"{val:g}/10"
+
+
+def _default_score_10(ai_final_score: object) -> float:
+    raw = max(0.0, min(1.0, float(ai_final_score or 0.0)))
+    return round(raw * 20.0) / 2.0  # nearest 0.5 on 0..10 scale
+
+
+def _format_variant_preview(prompt_template_latex: str) -> str:
+    """Replace [[param]] placeholders cleanly so KaTeX renders template previews smoothly."""
+    cleaned = _PLACEHOLDER_RE.sub(r"\1", prompt_template_latex or "")
+    return format_math_markdown(cleaned)
+
+
+def _count_configured_problems(problems: list[dict[str, Any]]) -> int:
+    return sum(
+        1
+        for p in problems
+        if p.get("is_mandatory")
+        or p.get("pinned_tier2_template_id")
+        or p.get("pinned_tier3_template_id")
+        or (p.get("custom_tier1_question") or "").strip()
+    )
 
 
 # ---------------------------------------------------------------------------
-# Overview and filters
+# Overview and mode navigation
 # ---------------------------------------------------------------------------
 
-def _render_overview(sessions: list[dict[str, Any]]) -> None:
+def _render_overview(
+    sessions: list[dict[str, Any]],
+    student_count: int,
+    mandatory_count: int,
+) -> None:
     flagged = sum(bool(s["has_alert"]) for s in sessions)
+    decided = sum(bool(s.get("is_teacher_decided")) for s in sessions)
     note = (
         f'<p class="sc-flagline">{icon_html("alert", "var(--sc-chuachac-ink)")}'
         f"<span>{flagged} phiên có cảnh báo, nên xem lại minh chứng</span></p>"
         if flagged
         else ""
     )
+    meta_parts = [
+        f"{decided}/{len(sessions)} phiên đã chốt điểm cuối" if sessions else "Chưa có phiên chấm",
+        f"{student_count} sinh viên trong lớp",
+        f"{mandatory_count} đề đã cấu hình bắt buộc hỏi",
+    ]
     st.html(
         '<div class="sc-overview"><div><h1>Kết quả vấn đáp của lớp</h1>'
-        f'<p class="sc-total"><b>{len(sessions)}</b> phiên đã hoàn tất</p>{note}</div>'
+        f'<p class="sc-total"><b>{len(sessions)}</b> phiên đã hoàn tất</p>{note}'
+        f'<p class="sc-meta-row">{html.escape(" · ".join(meta_parts))}</p></div>'
         f"{level_table_html(Counter(s['understanding_level'] for s in sessions))}</div>"
     )
 
+
+def _render_teacher_nav(session_count: int, student_count: int, mandatory_count: int) -> str:
+    captions = [str(session_count), str(student_count), str(mandatory_count)]
+    with st.container(key="sc_tabs_teacher_nav", width="content"):
+        view = st.radio(
+            "Chức năng giảng viên",
+            options=list(_TEACHER_VIEWS),
+            format_func=_TEACHER_VIEWS.__getitem__,
+            captions=captions,
+            horizontal=True,
+            label_visibility="collapsed",
+            key="td_active_view",
+        )
+    return view or "sessions"
+
+
+# ---------------------------------------------------------------------------
+# View 1: Class sessions, filters, evidence & teacher final grade decision
+# ---------------------------------------------------------------------------
 
 def _clear_filters() -> None:
     st.session_state["td_filter_level"] = "all"
@@ -98,7 +205,7 @@ def _render_filters(client: SocraApiClient) -> tuple[list[dict[str, Any]], str]:
         )
         query = st.text_input(
             "Tìm kiếm",
-            placeholder="Mã sinh viên, mã đề",
+            placeholder="Mã sinh viên, họ tên, mã đề",
             key="td_filter_search",
         )
         only_flagged = st.checkbox("Có cảnh báo", key="td_filter_flags")
@@ -124,10 +231,6 @@ def _render_filters(client: SocraApiClient) -> tuple[list[dict[str, Any]], str]:
     return rows, f"{level}_{subject}_{only_flagged}_{query}"
 
 
-# ---------------------------------------------------------------------------
-# Session list
-# ---------------------------------------------------------------------------
-
 def _warning_titles(session: dict[str, Any]) -> list[str]:
     titles = [flag_title(f) for f in session["contradiction_flags"] + session["ocr_error_flags"]]
     if int(session.get("injection_count") or 0) and "TIER2_PROMPT_INJECTION" not in session["contradiction_flags"]:
@@ -146,6 +249,12 @@ def _warning_cell(session: dict[str, Any]) -> str:
     return f"{titles[0]} +{len(titles) - 1}" if len(titles) > 1 else "".join(titles)
 
 
+def _score_cell(session: dict[str, Any]) -> str:
+    if session.get("is_teacher_decided") and session.get("teacher_score_10") is not None:
+        return f"{_format_score_10(session['teacher_score_10'])} ✓"
+    return format_percent(session.get("final_score"))
+
+
 def _open_clicked_row(table_key: str) -> None:
     """A click on any cell opens that row, not only a click on its radio button."""
     cells = st.session_state[table_key]["selection"]["cells"]
@@ -155,14 +264,13 @@ def _open_clicked_row(table_key: str) -> None:
 
 def _render_session_list(rows: list[dict[str, Any]], filter_key: str) -> str:
     """Draw the table and return the session id of the selected row."""
-    # A new filter starts again from the first row instead of keeping a row number.
     table_key = f"td_sessions_{filter_key}"
     table = pd.DataFrame(
         {
             "Sinh viên": [r["user_id"] for r in rows],
             "Mã đề": [r["problem_id"] for r in rows],
             "Mức độ": [level_of(r["understanding_level"]).label for r in rows],
-            "Điểm": [format_percent(r.get("final_score")) for r in rows],
+            "Điểm": [_score_cell(r) for r in rows],
             "Cảnh báo": [_warning_cell(r) for r in rows],
         }
     )
@@ -177,11 +285,11 @@ def _render_session_list(rows: list[dict[str, Any]], filter_key: str) -> str:
         height=_HEADER_HEIGHT + min(len(rows), _MAX_VISIBLE_ROWS) * _ROW_HEIGHT,
         row_height=_ROW_HEIGHT,
         column_config={
-            "Sinh viên": st.column_config.TextColumn(width=90),
-            "Mã đề": st.column_config.TextColumn(width=80),
-            "Mức độ": st.column_config.TextColumn(width=94),
-            "Điểm": st.column_config.TextColumn(width=58, alignment="right"),
-            "Cảnh báo": st.column_config.TextColumn(width=200),
+            "Sinh viên": st.column_config.TextColumn(width=96),
+            "Mã đề": st.column_config.TextColumn(width=76),
+            "Mức độ": st.column_config.TextColumn(width=92),
+            "Điểm": st.column_config.TextColumn(width=78, alignment="right"),
+            "Cảnh báo": st.column_config.TextColumn(width=185),
         },
         on_select=lambda: _open_clicked_row(table_key),
         selection_mode=["single-row-required", "single-cell"],
@@ -192,34 +300,67 @@ def _render_session_list(rows: list[dict[str, Any]], filter_key: str) -> str:
     return rows[index]["session_id"]
 
 
-# ---------------------------------------------------------------------------
-# Evidence of one session
-# ---------------------------------------------------------------------------
-
-def _render_session_evidence(evidence: dict[str, Any]) -> None:
+def _render_session_evidence(client: SocraApiClient, evidence: dict[str, Any]) -> None:
     session: dict[str, Any] = evidence.get("session") or {}
     problem: dict[str, Any] = evidence.get("problem") or {}
     evaluation: dict[str, Any] = evidence.get("evaluation") or {}
+    student: dict[str, Any] = evidence.get("student") or {}
 
+    ai_level = evaluation.get("understanding_level", "ChuaHieu")
+    teacher_level = evaluation.get("teacher_level")
+    teacher_score_10 = evaluation.get("teacher_score_10")
+    effective_level = teacher_level or ai_level
+
+    title_name = str(session.get("user_id", ""))
+    student_extra = " · ".join(filter(None, [student.get("full_name"), student.get("class_name")]))
     facts = [
         f"{session.get('problem_id', '')}, {TOPIC_LABELS.get(problem.get('topic', ''), '').lower()}",
         _SUBMISSION_MODE_LABELS.get(session.get("submission_mode", ""), ""),
         f"Làm trong {format_duration(evaluation.get('total_duration_ms'))}",
     ]
+    headline_score = (
+        _format_score_10(teacher_score_10)
+        if teacher_level and teacher_score_10 is not None
+        else format_percent(evaluation.get("final_score"))
+    )
+    score_badge = (
+        chip("Giảng viên đã chốt", "blue", "check")
+        if teacher_level
+        else chip("AI đề xuất")
+    )
     st.html(
         '<div class="sc-evidence-head"><div>'
-        f"<h2>{html.escape(str(session.get('user_id', '')))}</h2>"
-        f"<p>{html.escape('. '.join(filter(None, facts)))}.</p>"
+        f"<h2>{html.escape(title_name)}</h2>"
+        + (f"<p><strong>{html.escape(student_extra)}</strong></p>" if student_extra else "")
+        + f"<p>{html.escape('. '.join(filter(None, facts)))}.</p>"
         f"<p>Mã phiên {html.escape(str(session.get('session_id', '')))}</p></div>"
-        f'<div class="sc-evidence-score"><b>{format_percent(evaluation.get("final_score"))}</b>'
-        f"{level_tag(evaluation.get('understanding_level', 'ChuaHieu'))}</div></div>"
+        f'<div class="sc-evidence-score"><b>{html.escape(headline_score)}</b>'
+        f"{level_tag(effective_level)}"
+        f'<div style="margin-top:6px">{score_badge}</div></div></div>'
     )
+
+    if teacher_level and teacher_score_10 is not None:
+        note_html = (
+            f"<span>{html.escape(evaluation.get('teacher_note') or '')}</span>"
+            if evaluation.get("teacher_note")
+            else ""
+        )
+        ai_ref = f"AI ước lượng ban đầu: {level_of(ai_level).label} ({format_percent(evaluation.get('final_score'))})"
+        st.html(
+            '<div class="sc-decision-banner">'
+            f"<strong>Quyết định cuối của giảng viên: {html.escape(level_of(teacher_level).label)} · "
+            f"{html.escape(_format_score_10(teacher_score_10))}</strong>"
+            f"{note_html}<small>{html.escape(ai_ref)}</small></div>"
+        )
+
     summary = clean_summary(evaluation.get("summary_feedback") or "")
     if summary:
         st.markdown(plain_markdown(summary))
     _render_flags(evaluation)
 
-    tab_turns, tab_submission, tab_photo = st.tabs(["Các lượt hỏi đáp", "Đề và bài nộp", "Ảnh và OCR"])
+    tab_turns, tab_submission, tab_photo, tab_decision = st.tabs(
+        ["Các lượt hỏi đáp", "Đề và bài nộp", "Ảnh và OCR", "Chốt điểm cuối"]
+    )
     with tab_turns:
         st.html(score_table_html(evaluation))
         _render_turns(evidence.get("turns") or [])
@@ -227,6 +368,99 @@ def _render_session_evidence(evidence: dict[str, Any]) -> None:
         _render_submission(session, problem)
     with tab_photo:
         _render_ocr(session)
+    with tab_decision:
+        _render_teacher_decision(client, session, evaluation)
+
+
+def _render_teacher_decision(
+    client: SocraApiClient,
+    session: dict[str, Any],
+    evaluation: dict[str, Any],
+) -> None:
+    sid = str(session.get("session_id", ""))
+    ai_level = evaluation.get("understanding_level", "ChuaHieu")
+    ai_score = float(evaluation.get("final_score") or 0.0)
+    current_level = evaluation.get("teacher_level") or ai_level
+    current_score_10 = (
+        float(evaluation["teacher_score_10"])
+        if evaluation.get("teacher_score_10") is not None
+        else _default_score_10(ai_score)
+    )
+    current_note = evaluation.get("teacher_note") or ""
+
+    st.caption(
+        "Hệ thống chỉ ước lượng mức độ hiểu từ SymPy và Rubric; giảng viên xem minh chứng và quyết định kết luận cùng điểm cuối."
+    )
+    st.html(
+        chip_row(
+            [
+                chip(f"AI đề xuất: {level_of(ai_level).label} ({format_percent(ai_score)})"),
+                chip("Giảng viên đã chốt", "blue", "check")
+                if evaluation.get("teacher_level")
+                else chip("Chờ giảng viên chốt", "chuachac"),
+            ]
+        )
+    )
+
+    levels = list(LEVEL_META)
+    decided_level = st.radio(
+        "Kết luận cuối của giảng viên",
+        options=levels,
+        index=levels.index(current_level) if current_level in levels else 0,
+        format_func=lambda lv: LEVEL_META[lv].label,
+        horizontal=True,
+        key=f"td_decision_level_{sid}",
+    )
+    decided_score = st.number_input(
+        "Điểm cuối cùng (thang 10)",
+        min_value=0.0,
+        max_value=10.0,
+        value=float(current_score_10),
+        step=0.5,
+        format="%.1f",
+        key=f"td_decision_score_{sid}",
+    )
+    decided_note = st.text_area(
+        "Nhận xét quyết định của giảng viên",
+        value=current_note,
+        height=96,
+        placeholder="Ví dụ: Đã kiểm tra minh chứng OCR và Tầng 3, chốt điểm cuối 7.0/10.",
+        key=f"td_decision_note_{sid}",
+    )
+
+    feedback = st.container()
+    with st.container(key=f"sc_actions_decision_{sid}", horizontal=True):
+        save = st.button("Lưu quyết định cuối", type="primary", key=f"td_btn_save_decision_{sid}")
+        reset = (
+            st.button("Khôi phục gợi ý AI", key=f"td_btn_clear_decision_{sid}")
+            if evaluation.get("teacher_level")
+            else False
+        )
+
+    if save:
+        with feedback:
+            try:
+                client.set_teacher_decision(
+                    session_id=sid,
+                    teacher_level=decided_level,
+                    teacher_score_10=float(decided_score),
+                    teacher_note=decided_note,
+                )
+                st.session_state["td_flash_msg"] = (
+                    f"Đã lưu quyết định cuối cho {session.get('user_id')}: "
+                    f"{level_of(decided_level).label} ({_format_score_10(decided_score)})."
+                )
+                st.rerun()
+            except Exception as exc:
+                st.error(sanitize_error_message(exc))
+    elif reset:
+        with feedback:
+            try:
+                client.clear_teacher_decision(session_id=sid)
+                st.session_state["td_flash_msg"] = f"Đã khôi phục kết quả gợi ý AI cho {session.get('user_id')}."
+                st.rerun()
+            except Exception as exc:
+                st.error(sanitize_error_message(exc))
 
 
 def _render_flags(evaluation: dict[str, Any]) -> None:
@@ -361,15 +595,7 @@ def _render_ocr(session: dict[str, Any]) -> None:
         st.markdown(f"{plain_markdown(step.get('text') or '')}\n\n{inline_math(step.get('latex') or '')}")
 
 
-# ---------------------------------------------------------------------------
-# Entrypoint called from `src/ui/app.py`
-# ---------------------------------------------------------------------------
-
-def render_teacher_dashboard(client: SocraApiClient) -> None:
-    """Render the Teacher Dashboard reading live data from SQLite via `SocraApiClient`."""
-    all_sessions = client.list_class_sessions()
-    _render_overview(all_sessions)
-
+def _render_sessions_view(client: SocraApiClient, all_sessions: list[dict[str, Any]]) -> None:
     if not all_sessions:
         st.info(
             "Chưa có phiên nào hoàn tất. Chuyển sang mục **Sinh viên**, làm một bài rồi bấm **Xem kết quả**, "
@@ -391,8 +617,335 @@ def render_teacher_dashboard(client: SocraApiClient) -> None:
         if evidence is None:
             st.error("Không tìm thấy minh chứng của phiên này. Bấm Tải lại để cập nhật danh sách.")
         else:
-            _render_session_evidence(evidence)
+            _render_session_evidence(client, evidence)
     scroll_to_top(session_id, panel_key="sc_evidence")
+
+
+# ---------------------------------------------------------------------------
+# View 2: Student Roster Management (Add / Update Student)
+# ---------------------------------------------------------------------------
+
+def _render_students_view(client: SocraApiClient) -> None:
+    if st.session_state.pop("td_clear_student_form", False):
+        st.session_state["td_add_student_id"] = ""
+        st.session_state["td_add_student_name"] = ""
+        st.session_state["td_add_student_class"] = ""
+
+    col_form, col_roster = st.columns([1, 1.65], gap="large")
+    with col_form, st.container(key="sc_card_roster_add"):
+        st.html("<h2>Thêm sinh viên vào lớp</h2>")
+        st.caption(
+            "Ghi danh sinh viên trước buổi vấn đáp. Khi sinh viên nhập đúng mã ở mục Sinh viên, hệ thống tự nhận diện lớp và hồ sơ."
+        )
+        student_id = st.text_input(
+            "Mã sinh viên",
+            placeholder="Ví dụ: SV2024_Bao",
+            key="td_add_student_id",
+        )
+        full_name = st.text_input(
+            "Họ và tên",
+            placeholder="Ví dụ: Phạm Gia Bảo",
+            key="td_add_student_name",
+        )
+        class_name = st.text_input(
+            "Lớp học phần",
+            placeholder="Ví dụ: K69-CNTT01",
+            key="td_add_student_class",
+        )
+        feedback = st.container()
+        with st.container(key="sc_actions_add_student", horizontal=True):
+            st.html('<p class="sc-note">Dữ liệu xuất ML vẫn tự động ẩn danh bằng mã băm SHA-256.</p>')
+            submit = st.button("Thêm sinh viên", type="primary", key="td_btn_add_student")
+
+        if submit:
+            with feedback:
+                clean_id = (student_id or "").strip()
+                if not clean_id:
+                    st.warning("Nhập mã sinh viên trước khi thêm.")
+                else:
+                    try:
+                        client.add_student(
+                            user_id=clean_id,
+                            full_name=full_name,
+                            class_name=class_name,
+                        )
+                        st.session_state["td_clear_student_form"] = True
+                        st.session_state["td_flash_msg"] = f"Đã lưu sinh viên {clean_id} vào danh sách lớp."
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(sanitize_error_message(exc))
+
+    with col_roster:
+        all_students = client.list_students()
+        classes = sorted({s["class_name"] for s in all_students if s.get("class_name")})
+        with st.container(key="sc_roster_filters", horizontal=True, vertical_alignment="bottom"):
+            selected_class = st.selectbox(
+                "Lọc theo lớp",
+                options=["all", *classes],
+                format_func=lambda c: "Tất cả lớp" if c == "all" else c,
+                key="td_roster_class_filter",
+                width=190,
+            )
+            roster_q = st.text_input(
+                "Tìm sinh viên",
+                placeholder="Mã sinh viên, họ tên...",
+                key="td_roster_search",
+            )
+
+        rows = client.list_students(
+            class_name=None if selected_class == "all" else selected_class,
+            search_query=roster_q or "",
+        )
+        st.html(
+            f'<div class="sc-titleline"><h2>Danh sách lớp</h2>'
+            f"<span>{len(rows)} sinh viên</span></div>"
+        )
+        if not rows:
+            st.info("Chưa có sinh viên nào khớp bộ lọc. Thêm sinh viên mới ở khung bên trái.")
+            return
+
+        roster_df = pd.DataFrame(
+            {
+                "Mã sinh viên": [r["user_id"] for r in rows],
+                "Họ tên": [r.get("full_name") or "—" for r in rows],
+                "Lớp": [r.get("class_name") or "—" for r in rows],
+                "Số phiên": [int(r.get("completed_sessions") or 0) for r in rows],
+                "Bài gần nhất": [r.get("latest_problem_id") or "Chưa thi" for r in rows],
+                "Kết luận": [
+                    level_of(r["latest_level"]).label if r.get("latest_level") else "Chưa thi"
+                    for r in rows
+                ],
+                "Điểm cuối": [
+                    _format_score_10(r["latest_teacher_score_10"])
+                    if r.get("latest_teacher_score_10") is not None
+                    else (format_percent(r["latest_ai_score"]) if r.get("latest_ai_score") is not None else "—")
+                    for r in rows
+                ],
+            }
+        )
+        styled_roster = roster_df.style.map(
+            lambda label: f"color: {_LEVEL_TEXT_COLORS.get(label, '#4B5157')}; font-weight: 600",
+            subset=["Kết luận"],
+        )
+        st.dataframe(
+            styled_roster,
+            hide_index=True,
+            width="stretch",
+            height=_HEADER_HEIGHT + min(len(rows), _MAX_VISIBLE_ROWS) * _ROW_HEIGHT,
+            row_height=_ROW_HEIGHT,
+            key="td_roster_table",
+        )
+
+
+# ---------------------------------------------------------------------------
+# View 3: Mandatory / Pinned Questions Configuration
+# ---------------------------------------------------------------------------
+
+def _render_questions_view(client: SocraApiClient) -> None:
+    st.caption(
+        "Đánh dấu bài trọng tâm và ghim sẵn câu biến thể Tầng 2/3 chắc chắn phải hỏi. "
+        "Khi sinh viên làm bài đã ghim, hệ thống sẽ hỏi đúng biến thể được chọn thay vì lấy ngẫu nhiên."
+    )
+
+    subjects = list(SUBJECT_LABELS)
+    with st.container(key="sc_tabs_pin_subject", width="content"):
+        subject = st.radio(
+            "Môn học cấu hình",
+            options=subjects,
+            format_func=SUBJECT_LABELS.__getitem__,
+            horizontal=True,
+            label_visibility="collapsed",
+            key="td_pin_subject",
+        )
+
+    problems = {p["problem_id"]: p for p in client.list_problems(subject=subject)}
+    if not problems:
+        st.warning("Chưa có đề nào trong ngân hàng đề.")
+        return
+
+    col_list, col_cfg = st.columns([1, 1.75], gap="large")
+    with col_list, st.container(key="sc_options"):
+        ids = list(problems)
+        selected_pid = st.radio(
+            f"Chọn đề ({len(ids)} bài)",
+            options=ids,
+            format_func=lambda pid: f"**{pid}**  {TOPIC_LABELS.get(problems[pid]['topic'], '')}",
+            captions=[
+                (
+                    "Bắt buộc hỏi"
+                    if p.get("is_mandatory") or p.get("pinned_tier2_template_id") or p.get("pinned_tier3_template_id")
+                    else DIFFICULTY_LABELS.get(p["difficulty"], "")
+                )
+                for p in problems.values()
+            ],
+            key=f"td_pin_problem_list_{subject}",
+        )
+
+    problem = problems[selected_pid]
+    templates = problem.get("variant_templates") or []
+    t2_templates = {t["template_id"]: t for t in templates if int(t.get("tier", 0)) == 2}
+    t3_templates = {t["template_id"]: t for t in templates if int(t.get("tier", 0)) == 3}
+
+    with col_cfg:
+        with st.container(key="sc_read_pin_problem"):
+            status_chips = []
+            if problem.get("is_mandatory"):
+                status_chips.append(chip("Bắt buộc hỏi", "blue", "check"))
+            if problem.get("pinned_tier2_template_id"):
+                status_chips.append(chip(f"Ghim Tầng 2: {problem['pinned_tier2_template_id']}", "hieu", "lock"))
+            if problem.get("pinned_tier3_template_id"):
+                status_chips.append(chip(f"Ghim Tầng 3: {problem['pinned_tier3_template_id']}", "chuachac", "lock"))
+            st.html(
+                f'<div class="sc-titleline"><h2>Đề {html.escape(selected_pid)}</h2>'
+                f"<span>{html.escape(TOPIC_LABELS.get(problem['topic'], ''))}</span></div>"
+                + (chip_row(status_chips) if status_chips else "")
+            )
+            st.markdown(format_math_markdown(problem["prompt_latex"]))
+
+        is_mandatory = st.checkbox(
+            "Đánh dấu bài này chắc chắn phải hỏi (hiện nhãn Bắt buộc ở màn hình Sinh viên)",
+            value=bool(problem.get("is_mandatory")),
+            key=f"td_pin_mandatory_{selected_pid}",
+        )
+
+        t2_opts = ["", *t2_templates]
+        cur_t2 = problem.get("pinned_tier2_template_id") or ""
+        pinned_t2 = st.selectbox(
+            "Câu biến thể Tầng 2 chắc chắn phải hỏi",
+            options=t2_opts,
+            index=t2_opts.index(cur_t2) if cur_t2 in t2_opts else 0,
+            format_func=lambda tid: (
+                "Ngẫu nhiên theo hệ thống"
+                if not tid
+                else f"{tid} — {_change_type_label(t2_templates[tid].get('change_type', ''))}"
+            ),
+            key=f"td_pin_t2_{selected_pid}",
+        )
+        if pinned_t2 and pinned_t2 in t2_templates:
+            with st.container(key=f"sc_preview_pin_t2_{selected_pid}"):
+                st.markdown(_format_variant_preview(t2_templates[pinned_t2]["prompt_template_latex"]))
+
+        t3_opts = ["", *t3_templates]
+        cur_t3 = problem.get("pinned_tier3_template_id") or ""
+        pinned_t3 = st.selectbox(
+            "Câu biến thể Tầng 3 chắc chắn phải hỏi (khi kích hoạt Tầng 3)",
+            options=t3_opts,
+            index=t3_opts.index(cur_t3) if cur_t3 in t3_opts else 0,
+            format_func=lambda tid: (
+                "Ngẫu nhiên theo hệ thống"
+                if not tid
+                else f"{tid} — {_change_type_label(t3_templates[tid].get('change_type', ''))}"
+            ),
+            key=f"td_pin_t3_{selected_pid}",
+        )
+        if pinned_t3 and pinned_t3 in t3_templates:
+            with st.container(key=f"sc_preview_pin_t3_{selected_pid}"):
+                st.markdown(_format_variant_preview(t3_templates[pinned_t3]["prompt_template_latex"]))
+
+        default_t1 = ((problem.get("rubric") or {}).get("criteria") or [{}])[0].get("tier1_question", "")
+        custom_t1 = st.text_area(
+            "Câu hỏi Tầng 1 bắt buộc (tùy chỉnh — để trống để dùng câu chuẩn theo rubric)",
+            value=problem.get("custom_tier1_question") or "",
+            placeholder=default_t1 or "Nhập câu hỏi Tầng 1 giảng viên muốn hỏi bắt buộc...",
+            height=88,
+            key=f"td_pin_t1_{selected_pid}",
+        )
+
+        feedback = st.container()
+        with st.container(key=f"sc_actions_pin_{selected_pid}", horizontal=True):
+            save_pin = st.button("Lưu cấu hình câu hỏi", type="primary", key=f"td_btn_save_pin_{selected_pid}")
+            reset_pin = st.button("Đặt lại mặc định", key=f"td_btn_reset_pin_{selected_pid}")
+
+        if save_pin:
+            with feedback:
+                try:
+                    client.set_problem_question_policy(
+                        problem_id=selected_pid,
+                        is_mandatory=is_mandatory,
+                        pinned_tier2_template_id=pinned_t2 or None,
+                        pinned_tier3_template_id=pinned_t3 or None,
+                        custom_tier1_question=custom_t1,
+                    )
+                    st.session_state["td_flash_msg"] = f"Đã lưu cấu hình câu hỏi bắt buộc cho {selected_pid}."
+                    st.rerun()
+                except Exception as exc:
+                    st.error(sanitize_error_message(exc))
+        elif reset_pin:
+            with feedback:
+                try:
+                    client.set_problem_question_policy(
+                        problem_id=selected_pid,
+                        is_mandatory=False,
+                        pinned_tier2_template_id=None,
+                        pinned_tier3_template_id=None,
+                        custom_tier1_question="",
+                    )
+                    st.session_state["td_flash_msg"] = f"Đã đặt lại cấu hình mặc định cho {selected_pid}."
+                    st.rerun()
+                except Exception as exc:
+                    st.error(sanitize_error_message(exc))
+
+    # Summary of all configured mandatory questions across both subjects
+    all_problems = client.list_problems()
+    pinned_all = [
+        p
+        for p in all_problems
+        if p.get("is_mandatory")
+        or p.get("pinned_tier2_template_id")
+        or p.get("pinned_tier3_template_id")
+        or (p.get("custom_tier1_question") or "").strip()
+    ]
+    st.divider()
+    st.html("<h3>Tổng hợp câu hỏi đang đánh dấu bắt buộc</h3>")
+    if not pinned_all:
+        st.caption("Chưa có bài nào được ghim bắt buộc. Hệ thống đang chọn biến thể ngẫu nhiên theo đề.")
+    else:
+        summary_df = pd.DataFrame(
+            {
+                "Mã đề": [p["problem_id"] for p in pinned_all],
+                "Môn": [SUBJECT_LABELS.get(p["subject"], p["subject"]) for p in pinned_all],
+                "Bắt buộc": ["Có" if p.get("is_mandatory") else "Tùy chọn" for p in pinned_all],
+                "Ghim Tầng 2": [p.get("pinned_tier2_template_id") or "Ngẫu nhiên" for p in pinned_all],
+                "Ghim Tầng 3": [p.get("pinned_tier3_template_id") or "Ngẫu nhiên" for p in pinned_all],
+                "Tầng 1 tùy chỉnh": ["Có" if (p.get("custom_tier1_question") or "").strip() else "Theo rubric" for p in pinned_all],
+            }
+        )
+        st.dataframe(
+            summary_df,
+            hide_index=True,
+            width="stretch",
+            height=_HEADER_HEIGHT + min(len(pinned_all), 8) * _ROW_HEIGHT,
+            row_height=_ROW_HEIGHT,
+            key="td_pinned_summary_table",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Entrypoint called from `src/ui/app.py`
+# ---------------------------------------------------------------------------
+
+def render_teacher_dashboard(client: SocraApiClient) -> None:
+    """Render the Teacher Dashboard reading live data from SQLite via `SocraApiClient`."""
+    all_sessions = client.list_class_sessions()
+    students = client.list_students()
+    all_problems = client.list_problems()
+    mandatory_count = _count_configured_problems(all_problems)
+
+    _render_overview(all_sessions, len(students), mandatory_count)
+
+    view = _render_teacher_nav(len(all_sessions), len(students), mandatory_count)
+    # Fixed container keeps Streamlit widget tree indices stable across reruns.
+    with st.container(key="sc_teacher_flash"):
+        flash = st.session_state.pop("td_flash_msg", None)
+        if flash:
+            st.success(flash)
+
+    if view == "students":
+        _render_students_view(client)
+    elif view == "questions":
+        _render_questions_view(client)
+    else:
+        _render_sessions_view(client, all_sessions)
 
 
 if __name__ == "__main__":  # pragma: no cover - direct run safety

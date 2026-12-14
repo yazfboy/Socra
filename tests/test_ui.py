@@ -454,3 +454,87 @@ def test_runtime_status_reads_plural_gemini_keys_and_sanitizes_errors(
         RuntimeError(f"Unexpected failure using key={fake_key_1}")
     )
     assert fake_key_1 not in msg_secret
+
+
+def test_teacher_dashboard_add_student_pin_question_and_final_grade_decision(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """E2E UI test for the 3 teacher features: add student, pin mandatory question, decide final grade."""
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(tmp_path / "ui_teacher_ctrl.db"))
+
+    at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    assert not at.exception
+
+    # 1. Switch to Teacher -> Danh sách sinh viên -> validate empty & add SV2024_Bao
+    at.sidebar.radio(key="socra_nav_role").set_value("teacher").run()
+    assert not at.exception
+    at.radio(key="td_active_view").set_value("students").run()
+    assert not at.exception
+
+    at.button(key="td_btn_add_student").click().run()
+    assert any("Nhập mã sinh viên" in w.value for w in at.warning)
+
+    at.text_input(key="td_add_student_id").set_value("SV2024_Bao").run()
+    at.text_input(key="td_add_student_name").set_value("Phạm Gia Bảo").run()
+    at.text_input(key="td_add_student_class").set_value("K69-CNTT01").run()
+    at.button(key="td_btn_add_student").click().run()
+    assert not at.exception
+    assert len(at.dataframe) == 1
+    assert "SV2024_Bao" in list(at.dataframe[0].value["Mã sinh viên"])
+
+    # 2. Switch to Câu hỏi bắt buộc -> Algebra -> ALG_04 -> pin ALG_04_V1 & ALG_04_V3
+    at.radio(key="td_active_view").set_value("questions").run()
+    assert not at.exception
+    at.radio(key="td_pin_subject").set_value("algebra").run()
+    at.radio(key="td_pin_problem_list_algebra").set_value("ALG_04").run()
+    at.checkbox(key="td_pin_mandatory_ALG_04").set_value(True).run()
+    at.selectbox(key="td_pin_t2_ALG_04").set_value("ALG_04_V1").run()
+    at.selectbox(key="td_pin_t3_ALG_04").set_value("ALG_04_V3").run()
+    at.button(key="td_btn_save_pin_ALG_04").click().run()
+    assert not at.exception
+    assert len(at.dataframe) == 1
+    assert "ALG_04" in list(at.dataframe[0].value["Mã đề"])
+
+    # 3. Switch to Student -> enter SV2024_Bao -> see roster recognition & mandatory badge -> take ALG_04
+    at.sidebar.radio(key="socra_nav_role").set_value("student").run()
+    at.text_input(key="sf_user_id_input").set_value("SV2024_Bao").run()
+    assert any("Phạm Gia Bảo" in c.value for c in at.caption)
+
+    at.radio(key="sf_subject_tabs").set_value("algebra").run()
+    at.radio(key="sf_problem_list_algebra").set_value("ALG_04").run()
+    at.text_input(key="sf_direct_latex_input").set_value(r"m \neq 2").run()
+    at.button(key="btn_start_text_session").click().run()
+    assert not at.exception
+
+    sid = at.session_state["sf_session_id"]
+    at.text_area(key=f"sf_t1_input_{sid}").set_value(
+        "Ma trận vuông A khả nghịch khi det(A) khác 0 nên tồn tại A^-1 và hệ có nghiệm duy nhất A^-1 B."
+    ).run()
+    at.button(key="btn_submit_tier1").click().run()
+    assert not at.exception
+    # Must honor teacher-pinned Tier 2 variant ALG_04_V1 deterministically!
+    assert at.session_state["sf_active_variant"]["template_id"] == "ALG_04_V1"
+
+    at.text_input(key=f"sf_t2_latex_{sid}").set_value("(2, 8)").run()
+    at.text_area(key=f"sf_t2_reason_{sid}").set_value(
+        "Khi m = 2 hai hàng giống nhau nên rank(A) = 2; tính trực tiếp A + 2I rồi khai triển được det = 8."
+    ).run()
+    at.button(key="btn_submit_tier2").click().run()
+    at.button(key="btn_finish_session").click().run()
+    assert not at.exception
+
+    # 4. Switch back to Teacher -> Kết quả & chốt điểm -> override final grade to 8.5/10 ChuaChac
+    at.sidebar.radio(key="socra_nav_role").set_value("teacher").run()
+    at.radio(key="td_active_view").set_value("sessions").run()
+    assert not at.exception
+    assert len(at.dataframe) == 1
+
+    at.radio(key=f"td_decision_level_{sid}").set_value("ChuaChac").run()
+    at.number_input(key=f"td_decision_score_{sid}").set_value(8.5).run()
+    at.text_area(key=f"td_decision_note_{sid}").set_value("Đã kiểm tra minh chứng, chốt 8.5/10.").run()
+    at.button(key=f"td_btn_save_decision_{sid}").click().run()
+    assert not at.exception
+    assert at.dataframe[0].value.iloc[0]["Mức độ"] == "Chưa chắc"
+    assert "8.5/10 ✓" == at.dataframe[0].value.iloc[0]["Điểm"]
+    assert any("Giảng viên đã chốt" in h.value for h in at.html)

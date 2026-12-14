@@ -268,6 +268,10 @@ def _render_stage_select_submit(client: SocraApiClient) -> None:
                 placeholder="Ví dụ: 20240001",
                 key="sf_user_id_input",
             )
+            registered = client.get_student(user_id) if (user_id or "").strip() else None
+            if registered and (registered.get("full_name") or registered.get("class_name")):
+                meta = " · ".join(filter(None, [registered.get("full_name"), registered.get("class_name")]))
+                st.caption(f"Đã ghi danh: {meta}")
     st.session_state["sf_subject"] = subject
     st.session_state["sf_user_id"] = user_id
 
@@ -285,7 +289,14 @@ def _render_stage_select_submit(client: SocraApiClient) -> None:
             options=ids,
             index=ids.index(previous) if previous in ids else 0,
             format_func=lambda pid: f"**{pid}**  {TOPIC_LABELS.get(problems[pid]['topic'], '')}",
-            captions=[DIFFICULTY_LABELS.get(p["difficulty"], "") for p in problems.values()],
+            captions=[
+                (
+                    f"{DIFFICULTY_LABELS.get(p['difficulty'], '')} · Bắt buộc"
+                    if p.get("is_mandatory")
+                    else DIFFICULTY_LABELS.get(p["difficulty"], "")
+                )
+                for p in problems.values()
+            ],
             key=f"sf_problem_list_{subject}",
         )
     st.session_state["sf_problem_id"] = selected_pid
@@ -293,9 +304,11 @@ def _render_stage_select_submit(client: SocraApiClient) -> None:
 
     with col_work:
         with st.container(key="sc_read_problem"):
+            badge = chip("Bắt buộc hỏi", "blue", "check") if problem.get("is_mandatory") else ""
             st.html(
                 f'<div class="sc-titleline"><h2>Đề bài {html.escape(selected_pid)}</h2>'
                 f"<span>{html.escape(TOPIC_LABELS.get(problem['topic'], ''))}</span></div>"
+                + (chip_row([badge]) if badge else "")
             )
             _render_statement(problem["prompt_latex"], "pick")
 
