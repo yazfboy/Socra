@@ -39,6 +39,12 @@ from typing import Any, Callable, Literal, Optional
 
 from dotenv import load_dotenv
 
+from src.gemini_keys import (
+    call_with_gemini_key_rotation,
+    get_gemini_api_keys,
+    has_gemini_api_key,
+    scrub_secrets,
+)
 from src.ocr.preprocess import PreprocessResult, preprocess_image
 from src.ocr.sympy_validator import strip_latex_wrappers, validate_latex_sympy
 
@@ -50,6 +56,7 @@ VALID_SUBJECTS = ("calculus", "algebra")
 DEFAULT_CONFIDENCE_THRESHOLD = 0.85
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+DEFAULT_OCR_TIMEOUT_SECONDS = 45.0
 
 # Simple heuristic patterns for prompt injection embedded inside handwritten submissions
 _INJECTION_PATTERNS = re.compile(
@@ -166,6 +173,18 @@ def _extract_json_from_text(raw_text: str) -> dict[str, Any]:
     return data
 
 
+def _resolve_ocr_timeout(timeout_s: Optional[float] = None) -> float:
+    if timeout_s is not None:
+        return max(1.0, float(timeout_s))
+    raw = (os.getenv("OCR_TIMEOUT_SECONDS") or "").strip()
+    if raw:
+        try:
+            return max(1.0, float(raw))
+        except ValueError:
+            pass
+    return DEFAULT_OCR_TIMEOUT_SECONDS
+
+
 def _resolve_provider_and_model(
     provider: Optional[str] = None,
     model: Optional[str] = None,
@@ -173,9 +192,9 @@ def _resolve_provider_and_model(
     """Determine Vision LLM provider and model from arguments or environment variables."""
     env_provider = (provider or os.getenv("OCR_PROVIDER") or "").strip().lower()
     if not env_provider:
-        if os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"):
+        if has_gemini_api_key():
             env_provider = "gemini"
-        elif os.getenv("OPENAI_API_KEY"):
+        elif os.getenv("OPENAI_API_KEY") and not os.getenv("OPENAI_API_KEY", "").strip().lower().startswith("your_"):
             env_provider = "openai"
         else:
             env_provider = "gemini"
@@ -207,40 +226,45 @@ def _call_gemini_vision(
     prep: PreprocessResult,
     subject: str,
     model: str,
-    timeout_s: float = 45.0,
+    timeout_s: Optional[float] = None,
 ) -> dict[str, Any]:
-    """Call Google Gemini Vision API via `google-genai` SDK."""
-    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-    if not api_key:
+    """Call Google Gemini Vision API via `google-genai` SDK with key rotation & timeout."""
+    keys = get_gemini_api_keys()
+    if not keys:
         raise EnvironmentError(
-            "Missing GEMINI_API_KEY (or GOOGLE_API_KEY) environment variable."
+            "Missing GEMINI_API_KEY / GEMINI_API_KEYS (or GOOGLE_API_KEY) environment variable."
         )
 
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=api_key)
+    resolved_timeout = _resolve_ocr_timeout(timeout_s)
+    timeout_ms = int(resolved_timeout * 1000)
+    http_opts = types.HttpOptions(timeout=timeout_ms)
     user_prompt = _USER_PROMPT_TEMPLATE.format(
         subject_guidance=_SUBJECT_GUIDANCE[subject]
     )
     img_bytes = prep.to_jpeg_bytes(quality=92)
 
-    response = client.models.generate_content(
-        model=model,
-        contents=[
-            types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
-            user_prompt,
-        ],
-        config=types.GenerateContentConfig(
-            system_instruction=_SYSTEM_PROMPT_BASE,
-            temperature=0.0,
-            response_mime_type="application/json",
-            http_options=types.HttpOptions(timeout=int(timeout_s * 1000)),
-        ),
-    )
+    def _invoke(api_key: str) -> dict[str, Any]:
+        client = genai.Client(api_key=api_key, http_options=http_opts)
+        response = client.models.generate_content(
+            model=model,
+            contents=[
+                types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                user_prompt,
+            ],
+            config=types.GenerateContentConfig(
+                system_instruction=_SYSTEM_PROMPT_BASE,
+                temperature=0.0,
+                response_mime_type="application/json",
+                http_options=http_opts,
+            ),
+        )
+        raw_text = getattr(response, "text", None) or ""
+        return _extract_json_from_text(raw_text)
 
-    raw_text = getattr(response, "text", None) or ""
-    return _extract_json_from_text(raw_text)
+    return call_with_gemini_key_rotation(_invoke, keys=keys)
 
 
 def _call_openai_vision(
@@ -318,6 +342,9 @@ def _call_vision_with_retry(
             raise
         except Exception as exc:
             last_exc = exc
+            low = str(exc or "").lower()
+            if "404" in low or "not_found" in low or "invalid_argument" in low:
+                raise
             if attempt < max_retries:
                 time.sleep(base_delay_s * (2**attempt))
     assert last_exc is not None
@@ -459,7 +486,7 @@ def extract_solution(
             subject=subject_norm,
             error_flags=error_flags,
             meta={
-                "error": str(exc),
+                "error": scrub_secrets(str(exc)),
                 "provider": resolved_provider,
                 "model": resolved_model,
                 "blur_score": prep.blur_score,
@@ -471,7 +498,7 @@ def extract_solution(
             subject=subject_norm,
             error_flags=error_flags,
             meta={
-                "error": str(exc),
+                "error": scrub_secrets(str(exc)),
                 "provider": resolved_provider,
                 "model": resolved_model,
                 "blur_score": prep.blur_score,

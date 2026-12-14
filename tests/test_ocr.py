@@ -326,3 +326,31 @@ def test_eval_ocr_script_end_to_end_with_mock_extractor() -> None:
     text_report = format_report_text(report)
     assert "PASS" in text_report
     assert "100.0%" in text_report
+
+
+def test_ocr_resolves_plural_gemini_keys_and_scrubs_api_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.ocr.ocr_pipeline import _resolve_provider_and_model
+
+    monkeypatch.delenv("OCR_PROVIDER", raising=False)
+    monkeypatch.delenv("OCR_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    fake_key = "AIza" + "SyOcrSecretKey1234567890"
+    monkeypatch.setenv("GEMINI_API_KEYS", fake_key)
+
+    provider, model = _resolve_provider_and_model()
+    assert provider == "gemini"
+    assert model == "gemini-3.5-flash-lite"
+
+    def _failing_vision(_prep: PreprocessResult, _subj: str) -> dict:
+        raise RuntimeError(f"Upstream 503 with key={fake_key}")
+
+    out = extract_solution(SAMPLES_DIR / "calc_01_binh_01.jpg", "calculus", vision_callable=_failing_vision)
+    assert "API_ERROR" in out["error_flags"]
+    assert out["needs_manual_confirm"] is True
+    assert fake_key not in str(out["meta"].get("error", ""))
+    assert "[REDACTED_KEY]" in str(out["meta"].get("error", ""))

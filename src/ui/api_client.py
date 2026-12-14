@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 
 from src.core.db import DEFAULT_DB_PATH, DEFAULT_PROBLEMS_DIR, Database
 from src.core.engine import LLMGraderClient, SocraEngine
+from src.gemini_keys import has_gemini_api_key, scrub_secrets
 from src.ocr.ocr_pipeline import extract_solution
 from src.schemas import (
     FinishSessionResponse,
@@ -83,10 +84,9 @@ class SocraApiClient:
 
     def get_runtime_status(self) -> dict[str, Any]:
         """Return non-sensitive runtime status for UI header badges."""
-        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
         openai_key = os.getenv("OPENAI_API_KEY", "").strip()
-        has_gemini = bool(gemini_key and not gemini_key.startswith("your_"))
-        has_openai = bool(openai_key and not openai_key.startswith("your_"))
+        has_gemini = has_gemini_api_key()
+        has_openai = bool(openai_key and not openai_key.lower().startswith("your_"))
 
         ocr_provider = (os.getenv("OCR_PROVIDER") or "").strip().lower()
         if not ocr_provider:
@@ -160,7 +160,7 @@ class SocraApiClient:
                 sympy_unparseable=True,
                 error_flags=["API_ERROR"],
                 subject=subject,  # type: ignore[arg-type]
-                meta={"error": str(exc)},
+                meta={"error": scrub_secrets(str(exc))},
             )
 
     def run_ocr_from_bytes(
