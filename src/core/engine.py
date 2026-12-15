@@ -663,10 +663,11 @@ class SocraEngine:
             )
 
         criteria = (problem.get("rubric") or {}).get("criteria") or []
+        custom_t1 = (problem.get("custom_tier1_question") or "").strip()
         tier1_question = (
-            criteria[0].get("tier1_question")
-            if criteria
-            else "Em hãy giải thích cơ sở toán học cho bước giải chính trong bài làm của mình."
+            custom_t1
+            or (criteria[0].get("tier1_question") if criteria else None)
+            or "Em hãy giải thích cơ sở toán học cho bước giải chính trong bài làm của mình."
         )
 
         session_id = f"sess_{uuid.uuid4().hex[:12]}"
@@ -826,8 +827,9 @@ class SocraEngine:
                 }
             )
 
-            # Generate Tier 2 variant from Goi 2
-            tier2_variant = self._generate_variant_safe(problem, tier=2, template_id=tier2_template_id)
+            # Generate Tier 2 variant from Goi 2 (honoring teacher-pinned mandatory template if set)
+            resolved_t2_template = tier2_template_id or problem.get("pinned_tier2_template_id")
+            tier2_variant = self._generate_variant_safe(problem, tier=2, template_id=resolved_t2_template)
 
             self.db.add_turn(
                 {
@@ -958,7 +960,8 @@ class SocraEngine:
             total_llm_ms = float(session.get("total_llm_latency_ms", 0.0)) + rubric_eval.latency_ms
 
             if trigger_t3:
-                tier3_variant = self._generate_variant_safe(problem, tier=3, template_id=tier3_template_id)
+                resolved_t3_template = tier3_template_id or problem.get("pinned_tier3_template_id")
+                tier3_variant = self._generate_variant_safe(problem, tier=3, template_id=resolved_t3_template)
                 reason_str = ", ".join(t3_reasons)
                 self.db.add_turn(
                     {

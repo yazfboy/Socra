@@ -29,6 +29,7 @@ from src.ui.styles import (
     chip_row,
     format_duration,
     format_math_markdown,
+    format_percent,
     humanize_flag,
     icon_html,
     inline_math,
@@ -91,6 +92,8 @@ def _init_student_state() -> None:
     defaults: dict[str, Any] = {
         "sf_stage": "select_submit",  # select_submit | ocr_confirm | exam | finished
         "sf_user_id": "sv_001",
+        "sf_owner_user_id": None,
+        "sf_class_id": None,
         "sf_subject": "calculus",
         "sf_problem_id": None,
         "sf_problem_topic": "",
@@ -122,12 +125,16 @@ def _init_student_state() -> None:
 
 def _reset_student_session(keep_identity: bool = True) -> None:
     user_id = st.session_state.get("sf_user_id", "sv_001") if keep_identity else "sv_001"
+    owner_uid = st.session_state.get("sf_owner_user_id") if keep_identity else None
+    class_id = st.session_state.get("sf_class_id") if keep_identity else None
     subject = st.session_state.get("sf_subject", "calculus") if keep_identity else "calculus"
     for key in list(st.session_state.keys()):
         if key.startswith("sf_"):
             del st.session_state[key]
     _init_student_state()
     st.session_state["sf_user_id"] = user_id
+    st.session_state["sf_owner_user_id"] = owner_uid
+    st.session_state["sf_class_id"] = class_id
     st.session_state["sf_subject"] = subject
 
 
@@ -152,9 +159,15 @@ def _start_exam_session(
     submitted_reasoning: str,
     image_path: Optional[str] = None,
     precomputed_ocr: Optional[dict[str, Any]] = None,
+    current_user: Optional[dict[str, Any]] = None,
+    class_id: Optional[str] = None,
 ) -> None:
     """Call Backend `start_session` via `SocraApiClient` and move into Tier 1."""
-    clean_uid = (user_id or "").strip() or "sv_001"
+    clean_uid = (
+        str(current_user["user_id"]).strip()
+        if current_user is not None and current_user.get("user_id")
+        else ((user_id or "").strip() or "sv_001")
+    )
     with st.spinner("Đang lưu bài nộp và chuẩn bị câu hỏi Tầng 1..."):
         resp = client.start_session(
             user_id=clean_uid,
@@ -165,6 +178,8 @@ def _start_exam_session(
             submitted_answer_latex=submitted_answer_latex.strip(),
             submitted_reasoning=submitted_reasoning.strip(),
             student_code=clean_uid,
+            class_id=class_id,
+            actor=current_user,
         )
 
     st.session_state["sf_session_id"] = resp.session_id
@@ -242,7 +257,87 @@ def _render_latex_hints(subject: str) -> None:
 # Stage 1: Problem Selection & Submission (LaTeX or Handwritten Image)
 # ---------------------------------------------------------------------------
 
-def _render_stage_select_submit(client: SocraApiClient) -> None:
+def _render_student_classes_strip(
+    enrolled_classes: list[dict[str, Any]],
+    active_subject: str,
+) -> Optional[str]:
+    """Show course classes the authenticated student is enrolled in and return matched class_id."""
+    if not enrolled_classes:
+        st.caption("Bạn chưa được ghi danh vào lớp học phần nào. Bạn vẫn có thể luyện tập ngân hàng đề chung.")
+        return None
+
+    cards = []
+    matched_class_id: Optional[str] = None
+    for cls in enrolled_classes:
+        subj_label = SUBJECT_LABELS.get(str(cls.get("subject") or ""), str(cls.get("subject") or ""))
+        is_match = cls.get("subject") == active_subject
+        if is_match and matched_class_id is None:
+            matched_class_id = str(cls["class_id"])
+        active_cls = " is-active" if is_match else ""
+        cards.append(
+            f'<div class="sc-class-card{active_cls}">'
+            f'<div class="sc-class-code">{html.escape(str(cls.get("class_code", "")))}</div>'
+            f'<div class="sc-class-name">{html.escape(str(cls.get("class_name", "")))}</div>'
+            f'<div class="sc-class-meta">{html.escape(subj_label)} · '
+            f'GV: {html.escape(str(cls.get("teacher_name") or cls.get("teacher_id") or ""))}</div>'
+            "</div>"
+        )
+    st.html(
+        '<div class="sc-class-strip">'
+        '<p class="sc-subhead">Lớp học phần của bạn</p>'
+        f'<div class="sc-class-grid">{"".join(cards)}</div>'
+        "</div>"
+    )
+    return matched_class_id or str(enrolled_classes[0]["class_id"])
+
+
+def _render_student_history(client: SocraApiClient, current_user: dict[str, Any]) -> None:
+    """Show the authenticated student's own completed oral sessions persisted in SQLite."""
+    sessions = client.list_student_sessions(
+        user_id=str(current_user["user_id"]),
+        actor=current_user,
+        limit=10,
+    )
+    completed = [s for s in sessions if s.get("status") == "completed"]
+    if not completed:
+        return
+
+    st.divider()
+    st.html(
+        f'<div class="sc-titleline"><h2>Bài vấn đáp đã hoàn tất của bạn</h2>'
+        f"<span>{len(completed)} phiên đã lưu trên SQLite</span></div>"
+    )
+    rows_html = []
+    for item in completed:
+        level_code = str(item.get("understanding_level") or "ChuaHieu")
+        meta = level_of(level_code)
+        if item.get("teacher_score_10") is not None:
+            score_text = f"{round(float(item['teacher_score_10']), 1):g}/10 (GV chốt)"
+        else:
+            score_text = format_percent(item.get("final_score"))
+        topic_name = TOPIC_LABELS.get(str(item.get("topic") or ""), str(item.get("topic") or ""))
+        rows_html.append(
+            "<tr>"
+            f"<td><strong>{html.escape(str(item.get('problem_id', '')))}</strong></td>"
+            f"<td>{html.escape(topic_name)}</td>"
+            f"<td>{chip(meta.label, meta.tone)}</td>"
+            f'<td class="num">{html.escape(score_text)}</td>'
+            f"<td><code>{html.escape(str(item.get('session_id', '')))}</code></td>"
+            "</tr>"
+        )
+    st.html(
+        '<table class="sc-meters"><thead><tr>'
+        '<th scope="col">Mã đề</th><th scope="col">Chủ đề</th>'
+        '<th scope="col">Mức độ</th><th scope="col" class="num">Điểm</th>'
+        '<th scope="col">Mã phiên</th></tr></thead>'
+        f'<tbody>{"".join(rows_html)}</tbody></table>'
+    )
+
+
+def _render_stage_select_submit(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     render_page_header(
         "Chọn đề và nộp bài",
         "Nộp đáp án trước, rồi trả lời hai đến ba câu hỏi về chính bài đó trong 10 phút.",
@@ -262,16 +357,38 @@ def _render_stage_select_submit(client: SocraApiClient) -> None:
                 key="sf_subject_tabs",
             )
         with st.container(key="sc_student_id", width="content"):
-            user_id = st.text_input(
-                "Mã sinh viên",
-                value=st.session_state["sf_user_id"],
-                placeholder="Ví dụ: 20240001",
-                key="sf_user_id_input",
-            )
+            if current_user is not None:
+                user_id = str(current_user["user_id"])
+                full_name = (current_user.get("full_name") or "").strip()
+                class_name = (current_user.get("class_name") or "").strip()
+                st.html(
+                    '<div class="sc-id-locked">'
+                    f'{icon_html("lock", "var(--sc-blue)", 15)}'
+                    f"<span>Mã SV: <strong>{html.escape(user_id)}</strong></span>"
+                    "</div>"
+                )
+                meta = " · ".join(filter(None, [full_name, class_name]))
+                if meta:
+                    st.caption(f"Đã ghi danh: {meta}")
+            else:
+                user_id = st.text_input(
+                    "Mã sinh viên",
+                    value=st.session_state["sf_user_id"],
+                    placeholder="Ví dụ: 20240001",
+                    key="sf_user_id_input",
+                )
+                registered = client.get_student(user_id) if (user_id or "").strip() else None
+                if registered and (registered.get("full_name") or registered.get("class_name")):
+                    meta = " · ".join(filter(None, [registered.get("full_name"), registered.get("class_name")]))
+                    st.caption(f"Đã ghi danh: {meta}")
     st.session_state["sf_subject"] = subject
     st.session_state["sf_user_id"] = user_id
 
-    problems = {p["problem_id"]: p for p in client.list_problems(subject=subject)}
+    if current_user is not None:
+        enrolled_classes = client.list_student_classes(user_id, actor=current_user)
+        st.session_state["sf_class_id"] = _render_student_classes_strip(enrolled_classes, subject)
+
+    problems = {p["problem_id"]: p for p in client.list_problems(subject=subject, actor=current_user)}
     if not problems:
         st.error("Chưa có đề nào trong cơ sở dữ liệu. Kiểm tra thư mục `data/problems/` rồi tải lại trang.")
         return
@@ -285,7 +402,14 @@ def _render_stage_select_submit(client: SocraApiClient) -> None:
             options=ids,
             index=ids.index(previous) if previous in ids else 0,
             format_func=lambda pid: f"**{pid}**  {TOPIC_LABELS.get(problems[pid]['topic'], '')}",
-            captions=[DIFFICULTY_LABELS.get(p["difficulty"], "") for p in problems.values()],
+            captions=[
+                (
+                    f"{DIFFICULTY_LABELS.get(p['difficulty'], '')} · Bắt buộc"
+                    if p.get("is_mandatory")
+                    else DIFFICULTY_LABELS.get(p["difficulty"], "")
+                )
+                for p in problems.values()
+            ],
             key=f"sf_problem_list_{subject}",
         )
     st.session_state["sf_problem_id"] = selected_pid
@@ -293,20 +417,30 @@ def _render_stage_select_submit(client: SocraApiClient) -> None:
 
     with col_work:
         with st.container(key="sc_read_problem"):
+            badge = chip("Bắt buộc hỏi", "blue", "check") if problem.get("is_mandatory") else ""
             st.html(
                 f'<div class="sc-titleline"><h2>Đề bài {html.escape(selected_pid)}</h2>'
                 f"<span>{html.escape(TOPIC_LABELS.get(problem['topic'], ''))}</span></div>"
+                + (chip_row([badge]) if badge else "")
             )
             _render_statement(problem["prompt_latex"], "pick")
 
         tab_latex, tab_photo = st.tabs(["Nhập đáp án LaTeX", "Tải ảnh viết tay"])
         with tab_latex:
-            _render_latex_submission(client, user_id, problem)
+            _render_latex_submission(client, user_id, problem, current_user=current_user)
         with tab_photo:
             _render_photo_submission(client, user_id, subject)
 
+    if current_user is not None:
+        _render_student_history(client, current_user)
 
-def _render_latex_submission(client: SocraApiClient, user_id: str, problem: dict[str, Any]) -> None:
+
+def _render_latex_submission(
+    client: SocraApiClient,
+    user_id: str,
+    problem: dict[str, Any],
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     latex_input = _render_answer_field(
         "Đáp án cuối",
         key="sf_direct_latex_input",
@@ -340,6 +474,8 @@ def _render_latex_submission(client: SocraApiClient, user_id: str, problem: dict
                     problem=problem,
                     submitted_answer_latex=latex_input,
                     submitted_reasoning=reasoning_input or "",
+                    current_user=current_user,
+                    class_id=st.session_state.get("sf_class_id"),
                 )
                 st.rerun()
             except Exception as exc:
@@ -418,7 +554,10 @@ def _render_photo_submission(client: SocraApiClient, user_id: str, subject: str)
 # Stage 2: OCR Review & Manual Confirmation
 # ---------------------------------------------------------------------------
 
-def _render_stage_ocr_confirm(client: SocraApiClient) -> None:
+def _render_stage_ocr_confirm(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     render_page_header(
         "Kiểm tra bản máy đọc",
         "So với ảnh và sửa những chỗ sai. Phần bạn xác nhận ở đây là bài nộp chính thức.",
@@ -503,6 +642,8 @@ def _render_stage_ocr_confirm(client: SocraApiClient) -> None:
                     submitted_reasoning=edited_steps or "",
                     image_path=image_path,
                     precomputed_ocr=ocr,
+                    current_user=current_user,
+                    class_id=st.session_state.get("sf_class_id"),
                 )
                 st.rerun()
             except Exception as exc:
@@ -924,20 +1065,32 @@ def _render_stage_finished(client: SocraApiClient) -> None:
 # Entrypoint called from `src/ui/app.py`
 # ---------------------------------------------------------------------------
 
-def render_student_flow(client: SocraApiClient) -> None:
+def render_student_flow(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     """Render the complete Student Flow inside the Socra Streamlit application."""
     _init_student_state()
-    stages = {
-        "select_submit": _render_stage_select_submit,
-        "ocr_confirm": _render_stage_ocr_confirm,
-        "exam": _render_stage_exam,
-        "finished": _render_stage_finished,
-    }
+    if current_user is not None and current_user.get("user_id"):
+        authed_uid = str(current_user["user_id"])
+        if st.session_state.get("sf_owner_user_id") not in (None, authed_uid):
+            _reset_student_session(keep_identity=False)
+        st.session_state["sf_owner_user_id"] = authed_uid
+        st.session_state["sf_user_id"] = authed_uid
+
     stage = st.session_state["sf_stage"]
-    if stage not in stages:
-        _reset_student_session()
+    if stage == "select_submit":
+        _render_stage_select_submit(client, current_user=current_user)
+    elif stage == "ocr_confirm":
+        _render_stage_ocr_confirm(client, current_user=current_user)
+    elif stage == "exam":
+        _render_stage_exam(client)
+    elif stage == "finished":
+        _render_stage_finished(client)
+    else:
+        _reset_student_session(keep_identity=True)
         stage = "select_submit"
-    stages[stage](client)
+        _render_stage_select_submit(client, current_user=current_user)
     scroll_to_top(f"{stage} {len(st.session_state['sf_turn_history'])}")
 
 

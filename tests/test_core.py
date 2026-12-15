@@ -470,3 +470,144 @@ def test_llm_grader_coerces_string_bools_and_latex_backslashes(tmp_path: Path) -
     assert t1.rubric_eval.reasoning_valid is False
     assert t1.rubric_eval.contradiction_detected is True
     assert t1.rubric_eval.matched_keywords == ["0/0"]
+
+
+# =============================================================================
+# Teacher Controls: Student Roster, Mandatory Pinned Questions & Final Grade
+# =============================================================================
+
+def test_student_roster_and_ml_csv_privacy(tmp_path: Path) -> None:
+    db_file = tmp_path / "roster.db"
+    csv_file = tmp_path / "roster_ml.csv"
+
+    engine = SocraEngine(
+        db_path=db_file,
+        llm_client=LLMGraderClient(provider="mock"),
+        variant_seed=42,
+    )
+    with pytest.raises(ValueError):
+        engine.db.register_student("   ", full_name="Empty")
+
+    rec = engine.db.register_student("SV2024_Bao", full_name="Phạm Gia Bảo", class_name="K69-CNTT01")
+    assert rec["user_id"] == "SV2024_Bao"
+    assert rec["full_name"] == "Phạm Gia Bảo"
+    assert rec["class_name"] == "K69-CNTT01"
+
+    # Starting a session must NOT overwrite registered roster metadata
+    s = engine.start_session(
+        user_id="SV2024_Bao",
+        problem_id="CALC_01",
+        submitted_answer_latex="1",
+    )
+    t1 = engine.submit_answer(
+        s.session_id,
+        reasoning_text="Dạng vô định 0/0, tử và mẫu khả vi, đạo hàm mẫu khác 0.",
+        tier2_template_id="CALC_01_V1",
+    )
+    assert t1.next_variant is not None
+    engine.submit_answer(
+        s.session_id,
+        answer_latex=t1.next_variant.expected_answer_latex,
+        reasoning_text="Áp dụng L'Hopital đúng điều kiện.",
+    )
+    engine.finish_session(s.session_id)
+
+    roster = engine.db.list_students(class_name="K69-CNTT01")
+    assert len(roster) == 1
+    assert roster[0]["full_name"] == "Phạm Gia Bảo"
+    assert roster[0]["completed_sessions"] == 1
+    assert roster[0]["latest_level"] == "Hieu"
+
+    # ML CSV export must remain 31 columns and never leak full_name / class_name
+    export_ml_csv(db_file, csv_file)
+    csv_text = csv_file.read_text(encoding="utf-8")
+    assert "Phạm Gia Bảo" not in csv_text
+    assert "K69-CNTT01" not in csv_text
+
+
+def test_pinned_mandatory_question_policy_enforced_by_engine(tmp_path: Path) -> None:
+    db_file = tmp_path / "pinned.db"
+    engine = SocraEngine(
+        db_path=db_file,
+        llm_client=LLMGraderClient(provider="mock"),
+    )
+
+    with pytest.raises(ValueError, match="Invalid Tier 2"):
+        engine.db.set_problem_question_policy("ALG_04", pinned_tier2_template_id="CALC_01_V1")
+    with pytest.raises(ValueError, match="Invalid Tier 3"):
+        engine.db.set_problem_question_policy("ALG_04", pinned_tier3_template_id="ALG_04_V1")
+
+    updated = engine.db.set_problem_question_policy(
+        "ALG_04",
+        is_mandatory=True,
+        pinned_tier2_template_id="ALG_04_V1",
+        pinned_tier3_template_id="ALG_04_V3",
+        custom_tier1_question="Câu bắt buộc: giải thích det(A) != 0 theo định lý Kronecker-Capelli.",
+    )
+    assert updated["is_mandatory"] is True
+    assert updated["pinned_tier2_template_id"] == "ALG_04_V1"
+    assert updated["pinned_tier3_template_id"] == "ALG_04_V3"
+
+    # Re-seeding problems must preserve teacher's pinned settings
+    engine.db.seed_problems_from_dir(REPO_ROOT / "data" / "problems")
+    reloaded = engine.db.get_problem("ALG_04")
+    assert reloaded is not None
+    assert reloaded["is_mandatory"] is True
+    assert reloaded["pinned_tier2_template_id"] == "ALG_04_V1"
+
+    # Engine must deterministically use custom Tier 1 + pinned Tier 2 + pinned Tier 3 across runs
+    for idx in range(5):
+        s = engine.start_session(
+            user_id=f"sv_pin_{idx}",
+            problem_id="ALG_04",
+            submitted_answer_latex=r"m \neq 2",
+        )
+        assert s.tier1_question == "Câu bắt buộc: giải thích det(A) != 0 theo định lý Kronecker-Capelli."
+        r1 = engine.submit_answer(
+            s.session_id,
+            reasoning_text="Theo định lý Cramer det(A) khác 0.",
+        )
+        assert r1.next_variant is not None
+        assert r1.next_variant.template_id == "ALG_04_V1"
+
+        r2 = engine.submit_answer(
+            s.session_id,
+            answer_latex="(2, 8)",
+            reasoning_text="det(A + 2I) = det(A) + det(2I) = 0 + 8 = 8.",
+        )
+        assert r2.tier3_triggered is True
+        assert r2.next_variant is not None
+        assert r2.next_variant.template_id == "ALG_04_V3"
+
+
+def test_teacher_final_grade_decision_and_validation(tmp_path: Path) -> None:
+    engine = SocraEngine(
+        db_path=tmp_path / "grade.db",
+        llm_client=LLMGraderClient(provider="mock"),
+        variant_seed=1,
+    )
+    s = engine.start_session(user_id="sv_g1", problem_id="CALC_01", submitted_answer_latex="1")
+    t1 = engine.submit_answer(s.session_id, reasoning_text="Dạng vô định 0/0, tử mẫu khả vi, đạo hàm mẫu khác 0.")
+    assert t1.next_variant is not None
+    engine.submit_answer(s.session_id, answer_latex=t1.next_variant.expected_answer_latex, reasoning_text="Đúng.")
+    engine.finish_session(s.session_id)
+
+    with pytest.raises(ValueError, match="0.0 đến 10.0"):
+        engine.db.set_teacher_decision(s.session_id, "Hieu", 11.0)
+    with pytest.raises(ValueError, match="Invalid teacher_level"):
+        engine.db.set_teacher_decision(s.session_id, "Gioi", 9.0)
+
+    ev = engine.db.set_teacher_decision(
+        s.session_id,
+        teacher_level="ChuaChac",
+        teacher_score_10=7.5,
+        teacher_note="Cần củng cố điều kiện đạo hàm mẫu khác 0.",
+    )
+    assert ev["teacher_level"] == "ChuaChac"
+    assert ev["teacher_score_10"] == 7.5
+    assert ev["understanding_level"] == "Hieu"  # raw AI evaluation preserved for audit/ML
+    assert ev["teacher_decided_at"] is not None
+
+    cleared = engine.db.clear_teacher_decision(s.session_id)
+    assert cleared["teacher_level"] is None
+    assert cleared["teacher_score_10"] is None

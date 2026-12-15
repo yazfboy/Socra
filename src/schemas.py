@@ -39,6 +39,8 @@ SessionStatus = Literal["in_progress", "completed", "aborted"]
 TierNumber = Literal[1, 2, 3]
 SympyVerdictStatus = Literal["correct", "wrong", "parse_error", "skipped"]
 SubmissionMode = Literal["text", "ocr", "hybrid"]
+UserRole = Literal["student", "teacher"]
+ProblemScope = Literal["shared", "class"]
 
 
 def utc_now_iso() -> str:
@@ -233,3 +235,50 @@ class FinishSessionResponse(BaseModel):
     total_llm_latency_ms: float = 0.0
     within_sla_10min: bool = True
     finished_at: str = Field(default_factory=utc_now_iso)
+
+
+# ---------------------------------------------------------------------------
+# Phase 7 LMS: Authentication & Course Class Contracts
+# ---------------------------------------------------------------------------
+
+class AuthUser(BaseModel):
+    """Public authenticated user profile (never includes password_hash)."""
+
+    user_id: str
+    username: Optional[str] = None
+    role: UserRole = "student"
+    full_name: str = ""
+    class_name: str = ""
+    is_active: bool = True
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class LoginResponse(BaseModel):
+    """Issued session token + sanitized user profile after password login."""
+
+    token: str
+    user: AuthUser
+    expires_at: str
+
+
+class CourseClass(BaseModel):
+    """Course class created by a teacher for a subject."""
+
+    class_id: str
+    class_code: str
+    class_name: str
+    subject: SubjectType
+    teacher_id: str
+    teacher_name: str = ""
+    description: str = ""
+    student_count: int = 0
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class ClassEnrollment(BaseModel):
+    """Enrollment link between a student and a course class."""
+
+    enrollment_id: Optional[int] = None
+    class_id: str
+    student_id: str
+    enrolled_at: str = Field(default_factory=utc_now_iso)

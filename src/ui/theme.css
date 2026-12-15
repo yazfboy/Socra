@@ -395,6 +395,10 @@ footer {
   color: var(--sc-blue);
 }
 
+[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+  background-color: var(--sc-blue) !important;
+}
+
 /* st.info / success / warning / error in the same palette as everything else. */
 [data-testid="stAlertContainer"] {
   --mark: var(--sc-blue);
@@ -1024,6 +1028,7 @@ footer {
 .sc-chip.is-hieu { color: var(--sc-hieu-ink); background: var(--sc-hieu-tint); }
 .sc-chip.is-chuachac { color: var(--sc-chuachac-ink); background: var(--sc-chuachac-tint); }
 .sc-chip.is-chuahieu { color: var(--sc-chuahieu-ink); background: var(--sc-chuahieu-tint); }
+.sc-chip.is-blue { color: var(--sc-blue-deep); background: #DCEEF8; border: 1px solid #B5D7EB; }
 
 .sc-chiprow {
   display: flex;
@@ -1222,6 +1227,41 @@ footer {
 .sc-flagline .sc-ico { margin-top: 0.1875rem; }
 .sc-overview .sc-flagline { margin-top: 0.75rem; }
 
+.st-key-sc_tabs_teacher_nav {
+  margin-top: 1.25rem;
+}
+
+.sc-meta-row {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: var(--sc-ink-soft);
+}
+
+.sc-decision-banner {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.875rem 1.125rem;
+  border-left: 3px solid var(--sc-blue);
+  background: var(--sc-mist);
+  color: var(--sc-ink);
+}
+
+.sc-decision-banner strong { font-weight: 600; color: var(--sc-blue-deep); }
+.sc-decision-banner span { font-size: 0.9375rem; color: var(--sc-ink); }
+.sc-decision-banner small { font-size: 0.8125rem; color: var(--sc-ink-soft); }
+
+.sc-variant-preview {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--sc-line-soft);
+  background: #FFFFFF;
+}
+
+.st-key-sc_card_roster_add {
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--sc-line);
+  background: #FFFFFF;
+}
+
 .st-key-sc_filters {
   align-items: flex-end;
   margin-top: 0.75rem;
@@ -1291,6 +1331,296 @@ footer {
   margin-top: 0.5rem;
   padding-top: 1.5rem;
   border-top: 1px solid var(--sc-line);
+}
+
+/* --------------------------------------------------------------------------
+   13b. Phase 7.1 LMS Login, Header User Bar & Course Classes (light mode)
+   -------------------------------------------------------------------------- */
+
+.sc-header-tagline {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--sc-ink-soft);
+  white-space: nowrap;
+}
+
+.sc-userbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.sc-userbar-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--sc-ink);
+  white-space: nowrap;
+}
+
+.sc-userbar-id {
+  font-family: var(--sc-code);
+  font-size: 0.8125rem;
+  color: var(--sc-ink-soft);
+  white-space: nowrap;
+}
+
+.st-key-sc_settings {
+  flex-wrap: nowrap;
+  gap: 0.625rem;
+}
+
+.st-key-sc_login_wrap {
+  padding-top: 2.25rem;
+}
+
+.st-key-sc_card_login,
+.st-key-sc_card_class_create {
+  padding: 1.75rem 2rem;
+  border: 1px solid var(--sc-line);
+  background: #FFFFFF;
+}
+
+.st-key-sc_read_login_intro {
+  border-left: 3px solid var(--sc-blue);
+}
+
+.sc-login-kicker {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--sc-blue);
+}
+
+.sc-login-title {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  font-size: 2rem;
+  line-height: 1.25;
+}
+
+.sc-login-lead {
+  margin: 0.75rem 0 0;
+  font-size: 0.96875rem;
+  color: var(--sc-ink-soft);
+  max-width: 56ch;
+}
+
+.sc-login-points {
+  display: grid;
+  gap: 0.625rem;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-login-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--sc-ink);
+}
+
+.sc-login-points .sc-ico {
+  margin-top: 0.25rem;
+}
+
+.st-key-sc_demo_quickfill {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sc-id-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--sc-line);
+  background: var(--sc-field);
+  font-size: 0.9375rem;
+  color: var(--sc-ink);
+}
+
+.sc-class-strip {
+  margin: 0.5rem 0 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--sc-line-soft);
+  background: var(--sc-mist);
+}
+
+.sc-class-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.625rem;
+}
+
+.sc-class-card {
+  min-width: 220px;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--sc-line);
+  background: #FFFFFF;
+}
+
+.sc-class-card.is-active {
+  border-color: var(--sc-blue);
+  box-shadow: inset 3px 0 0 var(--sc-blue);
+}
+
+.sc-class-code {
+  font-family: var(--sc-code);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--sc-blue);
+}
+
+.sc-class-name {
+  margin-top: 0.125rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--sc-ink);
+}
+
+.sc-class-meta {
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+  color: var(--sc-ink-soft);
+}
+
+/* --------------------------------------------------------------------------
+   13c. Phase 7.3 Student 3-Space Navigation, Hybrid Exam & Learning Hub
+   -------------------------------------------------------------------------- */
+
+.st-key-sc_student_nav {
+  background: #FFFFFF;
+  border-bottom: 1px solid var(--sc-line-soft);
+  box-shadow: 0 0 0 100vmax #FFFFFF;
+  clip-path: inset(0 -100vmax);
+}
+
+.st-key-sc_student_nav [data-testid="stRadioGroup"] {
+  flex-flow: row nowrap;
+  gap: 0.25rem;
+}
+
+.st-key-sc_student_nav [data-testid="stRadioOption"] {
+  display: flex;
+  align-items: center;
+  min-height: 50px;
+  margin: 0;
+  padding: 3px 1.25rem 0;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.st-key-sc_student_nav [data-testid="stRadioOption"] > div > div:first-child:not([data-testid]) {
+  display: none;
+}
+
+.st-key-sc_student_nav [data-testid="stRadioOption"] p {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--sc-ink-soft);
+  white-space: nowrap;
+}
+
+.st-key-sc_student_nav [data-testid="stRadioOption"]:hover {
+  background: var(--sc-mist);
+}
+
+.st-key-sc_student_nav [data-testid="stRadioOption"]:hover p {
+  color: var(--sc-blue);
+}
+
+.st-key-sc_student_nav [data-testid="stRadioOption"][data-selected="true"] {
+  background: var(--sc-mist);
+  border-bottom-color: var(--sc-blue);
+}
+
+.st-key-sc_student_nav [data-testid="stRadioOption"][data-selected="true"] p {
+  color: var(--sc-blue);
+}
+
+.st-key-sc_student_nav [data-testid="stRadioOption"][data-focus-visible="true"] {
+  outline: 3px solid var(--sc-blue);
+  outline-offset: -3px;
+}
+
+/* Phase 7.2A: Hybrid Exam cards & focal oral staging */
+.st-key-sc_filters_ef {
+  align-items: flex-end;
+  gap: 1rem;
+  margin: 1rem 0 0.75rem;
+}
+
+[class*="st-key-sc_read_ef_exam_"],
+[class*="st-key-sc_read_ef_target_"] {
+  border: 1px solid var(--sc-line-soft);
+  border-left: 3px solid var(--sc-blue);
+  margin-bottom: 0.75rem;
+}
+
+[class*="st-key-sc_read_ef_mcq_"],
+[class*="st-key-sc_read_ef_tf_"],
+[class*="st-key-sc_read_ef_essay_"] {
+  border: 1px solid var(--sc-line-soft);
+  margin-bottom: 0.875rem;
+}
+
+[class*="st-key-sc_read_ef_mcq_"] [data-testid="stRadioOption"],
+[class*="st-key-sc_read_ef_tf_"] [data-testid="stRadioOption"],
+[class*="st-key-lh_comp_q_"] [data-testid="stRadioOption"] {
+  padding: 0.375rem 0.5rem;
+}
+
+.st-key-sc_statement_ef_oral {
+  margin-top: 1rem;
+  padding: 1.25rem 1.5rem;
+  background: var(--sc-mist);
+  border: 1px solid var(--sc-line-soft);
+  border-left: 3px solid var(--sc-blue);
+}
+
+[class*="st-key-sc_question_ef_"] {
+  margin-top: 1rem;
+  padding: 1.25rem 1.5rem;
+  background: #FFFFFF;
+  border: 1px solid var(--sc-line);
+  border-top: 3px solid var(--sc-blue);
+}
+
+/* Phase 7.2B: Learning Hub, FSRS cards, Mistake Bank & Comprehensive Test */
+.st-key-sc_tabs_lh_subject {
+  margin: 1.25rem 0 0.5rem;
+}
+
+[class*="st-key-sc_read_lh_goal_"] {
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--sc-line-soft);
+  border-left: 3px solid var(--sc-blue);
+}
+
+[class*="st-key-lh_card_box_"] {
+  background: #FFFFFF;
+  border-color: var(--sc-line);
+  border-left: 3px solid var(--sc-blue);
+}
+
+[class*="st-key-lh_mistake_item_"] {
+  background: #FFFFFF;
+  border-color: var(--sc-line-soft);
+  border-left: 3px solid var(--sc-chuahieu);
+}
+
+[class*="st-key-lh_comp_q_"] {
+  background: #FFFFFF;
+  border-color: var(--sc-line);
+  margin-bottom: 0.75rem;
 }
 
 /* --------------------------------------------------------------------------
@@ -1425,6 +1755,20 @@ footer {
   .st-key-sc_header { gap: 0.5rem; }
   .sc-brand { font-size: 1.375rem; }
   .st-key-socra_nav_role [data-testid="stRadioOption"] p { font-size: 0.875rem; }
+
+  .st-key-sc_student_nav [data-testid="stRadioGroup"] {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+
+  .st-key-sc_student_nav [data-testid="stRadioOption"] {
+    min-height: 44px;
+    padding: 2px 0.75rem 0;
+  }
+
+  .st-key-sc_student_nav [data-testid="stRadioOption"] p {
+    font-size: 0.875rem;
+  }
 
   /* Grader menu: icon only, the label stays for screen readers. */
   .st-key-sc_settings [data-testid="stPopoverButton"] {
