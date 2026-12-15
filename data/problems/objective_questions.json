@@ -1,0 +1,393 @@
+{
+  "schema_version": "1.0.0",
+  "package": "Phase 7.2A - Ngan hang cau hoi khach quan (Trac nghiem & Dung/Sai)",
+  "last_updated": "2026-12-14",
+  "questions": [
+    {
+      "question_id": "OBJ_CALC_01",
+      "subject": "calculus",
+      "topic": "limit",
+      "subtopic": "giới hạn lượng giác cơ bản sin(kx)/x",
+      "difficulty": "easy",
+      "question_type": "mcq",
+      "prompt_latex": "Giá trị của giới hạn $\\displaystyle \\lim_{x \\to 0} \\frac{\\sin(3x)}{x}$ là:",
+      "options": [
+        { "key": "A", "label": "$0$" },
+        { "key": "B", "label": "$1$" },
+        { "key": "C", "label": "$3$" },
+        { "key": "D", "label": "$\\frac{1}{3}$" }
+      ],
+      "correct_option": "C",
+      "explanation": "Đặt $t = 3x \\to 0$: $\\lim_{x \\to 0} \\frac{\\sin(3x)}{x} = 3 \\lim_{t \\to 0} \\frac{\\sin t}{t} = 3 \\cdot 1 = 3$."
+    },
+    {
+      "question_id": "OBJ_CALC_02",
+      "subject": "calculus",
+      "topic": "limit",
+      "subtopic": "giới hạn phân thức hữu tỉ khi x tiến ra vô cùng",
+      "difficulty": "medium",
+      "question_type": "mcq",
+      "prompt_latex": "Giá trị của giới hạn $\\displaystyle \\lim_{x \\to +\\infty} \\frac{2x^{2} - 5x + 1}{4x^{2} + 3}$ là:",
+      "options": [
+        { "key": "A", "label": "$0$" },
+        { "key": "B", "label": "$\\frac{1}{2}$" },
+        { "key": "C", "label": "$2$" },
+        { "key": "D", "label": "$+\\infty$" }
+      ],
+      "correct_option": "B",
+      "explanation": "Chia cả tử và mẫu cho $x^{2}$: $\\lim_{x \\to +\\infty} \\frac{2 - 5/x + 1/x^{2}}{4 + 3/x^{2}} = \\frac{2}{4} = \\frac{1}{2}$."
+    },
+    {
+      "question_id": "OBJ_CALC_03",
+      "subject": "calculus",
+      "topic": "limit",
+      "subtopic": "điều kiện dạng vô định của quy tắc L'Hôpital",
+      "difficulty": "medium",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Có thể áp dụng trực tiếp quy tắc L'Hôpital cho $\\displaystyle \\lim_{x \\to 0} \\frac{e^{x} + 1}{x}$ vì đây là giới hạn của một thương hai hàm khả vi.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "False",
+      "explanation": "Khi $x \\to 0$, tử $e^{x} + 1 \\to 2 \\neq 0$ còn mẫu $x \\to 0$ nên không có dạng vô định $0/0$ hay $\\infty/\\infty$; không được áp dụng quy tắc L'Hôpital."
+    },
+    {
+      "question_id": "OBJ_CALC_04",
+      "subject": "calculus",
+      "topic": "limit",
+      "subtopic": "giới hạn hai phía và giới hạn một phía",
+      "difficulty": "easy",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Nếu $\\displaystyle \\lim_{x \\to x_{0}} f(x) = L$ tồn tại hữu hạn thì hai giới hạn một phía $\\displaystyle \\lim_{x \\to x_{0}^{+}} f(x)$ và $\\displaystyle \\lim_{x \\to x_{0}^{-}} f(x)$ đều tồn tại và cùng bằng $L$.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "True",
+      "explanation": "Giới hạn hai phía tại $x_{0}$ tồn tại và bằng $L$ khi và chỉ khi cả hai giới hạn trái và phải tại $x_{0}$ cùng tồn tại và bằng $L$."
+    },
+    {
+      "question_id": "OBJ_CALC_05",
+      "subject": "calculus",
+      "topic": "derivative",
+      "subtopic": "quy tắc đạo hàm hàm hợp (chain rule)",
+      "difficulty": "easy",
+      "question_type": "mcq",
+      "prompt_latex": "Đạo hàm của hàm số $f(x) = e^{2x^{2}}$ là:",
+      "options": [
+        { "key": "A", "label": "$2x e^{2x^{2}}$" },
+        { "key": "B", "label": "$4x e^{2x^{2}}$" },
+        { "key": "C", "label": "$2 e^{2x^{2}}$" },
+        { "key": "D", "label": "$4x^{2} e^{2x^{2}}$" }
+      ],
+      "correct_option": "B",
+      "explanation": "Áp dụng quy tắc hàm hợp $(e^{u})' = u' e^{u}$ với $u = 2x^{2} \\Rightarrow u' = 4x$, suy ra $f'(x) = 4x e^{2x^{2}}$."
+    },
+    {
+      "question_id": "OBJ_CALC_06",
+      "subject": "calculus",
+      "topic": "derivative",
+      "subtopic": "đạo hàm hàm logarit hợp tại một điểm",
+      "difficulty": "medium",
+      "question_type": "mcq",
+      "prompt_latex": "Giá trị đạo hàm $f'(1)$ của hàm số $f(x) = \\ln(x^{2} + 1)$ bằng:",
+      "options": [
+        { "key": "A", "label": "$\\frac{1}{2}$" },
+        { "key": "B", "label": "$1$" },
+        { "key": "C", "label": "$2$" },
+        { "key": "D", "label": "$\\ln 2$" }
+      ],
+      "correct_option": "B",
+      "explanation": "Ta có $f'(x) = \\frac{2x}{x^{2} + 1}$, thay $x = 1$ thu được $f'(1) = \\frac{2 \\cdot 1}{1^{2} + 1} = 1$."
+    },
+    {
+      "question_id": "OBJ_CALC_07",
+      "subject": "calculus",
+      "topic": "derivative",
+      "subtopic": "quan hệ giữa liên tục và khả vi",
+      "difficulty": "medium",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Nếu hàm số $f$ liên tục tại điểm $x_{0}$ thì $f$ chắc chắn khả vi tại $x_{0}$.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "False",
+      "explanation": "Khả vi suy ra liên tục, nhưng chiều ngược lại không đúng; ví dụ $f(x) = |x|$ liên tục tại $x = 0$ nhưng không khả vi tại $0$."
+    },
+    {
+      "question_id": "OBJ_CALC_08",
+      "subject": "calculus",
+      "topic": "derivative",
+      "subtopic": "định lý Fermat về cực trị địa phương",
+      "difficulty": "easy",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Nếu hàm số $f$ khả vi trên khoảng mở $(a, b)$ và đạt cực trị địa phương tại $x_{0} \\in (a, b)$ thì $f'(x_{0}) = 0$.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "True",
+      "explanation": "Đây chính là nội dung định lý Fermat về điều kiện cần để hàm khả vi đạt cực trị tại điểm trong của khoảng."
+    },
+    {
+      "question_id": "OBJ_CALC_09",
+      "subject": "calculus",
+      "topic": "integral",
+      "subtopic": "nguyên hàm đổi biến bậc nhất",
+      "difficulty": "easy",
+      "question_type": "mcq",
+      "prompt_latex": "Với $2x + 1 > 0$, họ nguyên hàm $\\displaystyle \\int \\frac{1}{2x + 1}\\,dx$ là:",
+      "options": [
+        { "key": "A", "label": "$\\ln(2x + 1) + C$" },
+        { "key": "B", "label": "$\\frac{1}{2}\\ln(2x + 1) + C$" },
+        { "key": "C", "label": "$2\\ln(2x + 1) + C$" },
+        { "key": "D", "label": "$-\\frac{2}{(2x + 1)^{2}} + C$" }
+      ],
+      "correct_option": "B",
+      "explanation": "Đặt $u = 2x + 1 \\Rightarrow du = 2\\,dx \\Rightarrow dx = \\frac{1}{2}du$, nên $\\int \\frac{1}{2x + 1}\\,dx = \\frac{1}{2}\\ln(2x + 1) + C$."
+    },
+    {
+      "question_id": "OBJ_CALC_10",
+      "subject": "calculus",
+      "topic": "integral",
+      "subtopic": "công thức Newton-Leibniz cho đa thức",
+      "difficulty": "medium",
+      "question_type": "mcq",
+      "prompt_latex": "Giá trị của tích phân xác định $\\displaystyle \\int_{0}^{1} (3x^{2} + 2x)\\,dx$ bằng:",
+      "options": [
+        { "key": "A", "label": "$1$" },
+        { "key": "B", "label": "$2$" },
+        { "key": "C", "label": "$3$" },
+        { "key": "D", "label": "$5$" }
+      ],
+      "correct_option": "B",
+      "explanation": "Nguyên hàm là $F(x) = x^{3} + x^{2}$, suy ra $F(1) - F(0) = (1 + 1) - 0 = 2$."
+    },
+    {
+      "question_id": "OBJ_CALC_11",
+      "subject": "calculus",
+      "topic": "integral",
+      "subtopic": "tích phân suy rộng loại 1 dạng 1/x^p",
+      "difficulty": "medium",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Tích phân suy rộng $\\displaystyle \\int_{1}^{+\\infty} \\frac{1}{x}\\,dx$ hội tụ về một số thực hữu hạn.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "False",
+      "explanation": "Ta có $\\lim_{b \\to +\\infty} \\int_{1}^{b} \\frac{1}{x}\\,dx = \\lim_{b \\to +\\infty} \\ln b = +\\infty$, nên tích phân phân kỳ."
+    },
+    {
+      "question_id": "OBJ_CALC_12",
+      "subject": "calculus",
+      "topic": "integral",
+      "subtopic": "tính chất đổi cận tích phân xác định",
+      "difficulty": "hard",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Với mọi hàm số $f$ liên tục trên $[a, b]$, ta luôn có $\\displaystyle \\int_{a}^{b} f(x)\\,dx = -\\int_{b}^{a} f(x)\\,dx$.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "True",
+      "explanation": "Đổi hai cận tích phân xác định luôn làm đổi dấu tích phân: $F(b) - F(a) = -(F(a) - F(b))$."
+    },
+    {
+      "question_id": "OBJ_ALG_01",
+      "subject": "algebra",
+      "topic": "determinant",
+      "subtopic": "tính chất det(kA) = k^n det(A)",
+      "difficulty": "easy",
+      "question_type": "mcq",
+      "prompt_latex": "Cho ma trận vuông $A$ cấp $3$ có $\\det(A) = 2$. Giá trị của $\\det(3A)$ là:",
+      "options": [
+        { "key": "A", "label": "$6$" },
+        { "key": "B", "label": "$18$" },
+        { "key": "C", "label": "$54$" },
+        { "key": "D", "label": "$8$" }
+      ],
+      "correct_option": "C",
+      "explanation": "Với ma trận vuông cấp $n = 3$, $\\det(3A) = 3^{3}\\det(A) = 27 \\cdot 2 = 54$."
+    },
+    {
+      "question_id": "OBJ_ALG_02",
+      "subject": "algebra",
+      "topic": "determinant",
+      "subtopic": "định thức ma trận cấp 2",
+      "difficulty": "medium",
+      "question_type": "mcq",
+      "prompt_latex": "Định thức của ma trận $A = \\begin{pmatrix} 2 & 3 \\\\ 1 & 4 \\end{pmatrix}$ bằng:",
+      "options": [
+        { "key": "A", "label": "$5$" },
+        { "key": "B", "label": "$11$" },
+        { "key": "C", "label": "$-5$" },
+        { "key": "D", "label": "$8$" }
+      ],
+      "correct_option": "A",
+      "explanation": "$\\det(A) = 2 \\cdot 4 - 3 \\cdot 1 = 8 - 3 = 5$."
+    },
+    {
+      "question_id": "OBJ_ALG_03",
+      "subject": "algebra",
+      "topic": "determinant",
+      "subtopic": "bẫy cộng tính sai của định thức (EDGE_28)",
+      "difficulty": "medium",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Với mọi cặp ma trận vuông cùng cấp $A, B$, ta luôn có $\\det(A + B) = \\det(A) + \\det(B)$.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "False",
+      "explanation": "Định thức không có tính cộng tính. Ví dụ với $A = B = I_{2}$ thì $\\det(A + B) = \\det(2I_{2}) = 4 \\neq \\det(A) + \\det(B) = 2$."
+    },
+    {
+      "question_id": "OBJ_ALG_04",
+      "subject": "algebra",
+      "topic": "linear_system",
+      "subtopic": "định lý Kronecker-Capelli",
+      "difficulty": "medium",
+      "question_type": "mcq",
+      "prompt_latex": "Theo định lý Kronecker–Capelli, hệ phương trình tuyến tính $AX = B$ có nghiệm khi và chỉ khi:",
+      "options": [
+        { "key": "A", "label": "$\\operatorname{rank}(A) = n$ (số ẩn)" },
+        { "key": "B", "label": "$\\det(A) \\neq 0$" },
+        { "key": "C", "label": "$\\operatorname{rank}(A) = \\operatorname{rank}(\\overline{A})$" },
+        { "key": "D", "label": "$B = 0$" }
+      ],
+      "correct_option": "C",
+      "explanation": "Định lý Kronecker–Capelli khẳng định hệ $AX = B$ tương thích (có ít nhất một nghiệm) khi và chỉ khi hạng ma trận hệ số bằng hạng ma trận mở rộng $\\overline{A} = [A \\mid B]$."
+    },
+    {
+      "question_id": "OBJ_ALG_05",
+      "subject": "algebra",
+      "topic": "linear_system",
+      "subtopic": "hệ tuyến tính thuần nhất ít phương trình hơn số ẩn",
+      "difficulty": "easy",
+      "question_type": "mcq",
+      "prompt_latex": "Hệ phương trình tuyến tính thuần nhất $AX = 0$ gồm $3$ phương trình và $4$ ẩn luôn:",
+      "options": [
+        { "key": "A", "label": "Vô nghiệm" },
+        { "key": "B", "label": "Có duy nhất nghiệm tầm thường $X = 0$" },
+        { "key": "C", "label": "Có vô số nghiệm" },
+        { "key": "D", "label": "Có ma trận hệ số khả nghịch" }
+      ],
+      "correct_option": "C",
+      "explanation": "Hệ thuần nhất luôn có nghiệm $X = 0$. Vì $\\operatorname{rank}(A) \\le 3 < 4$ nên số ẩn tự do $4 - \\operatorname{rank}(A) \\ge 1$, suy ra hệ luôn có vô số nghiệm."
+    },
+    {
+      "question_id": "OBJ_ALG_06",
+      "subject": "algebra",
+      "topic": "linear_system",
+      "subtopic": "hệ Cramer và ma trận khả nghịch",
+      "difficulty": "easy",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Nếu $A$ là ma trận vuông cấp $n$ có $\\det(A) \\neq 0$ thì hệ $AX = B$ luôn có nghiệm duy nhất $X = A^{-1}B$.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "True",
+      "explanation": "Khi $\\det(A) \\neq 0$, $A$ khả nghịch nên nhân hai vế bên trái với $A^{-1}$ thu được nghiệm duy nhất $X = A^{-1}B$."
+    },
+    {
+      "question_id": "OBJ_ALG_07",
+      "subject": "algebra",
+      "topic": "matrix",
+      "subtopic": "kích thước tích hai ma trận",
+      "difficulty": "easy",
+      "question_type": "mcq",
+      "prompt_latex": "Cho ma trận $A$ cỡ $2 \\times 3$ và ma trận $B$ cỡ $3 \\times 4$. Tích ma trận $AB$ có cỡ là:",
+      "options": [
+        { "key": "A", "label": "$3 \\times 3$" },
+        { "key": "B", "label": "$2 \\times 4$" },
+        { "key": "C", "label": "$4 \\times 2$" },
+        { "key": "D", "label": "Không xác định" }
+      ],
+      "correct_option": "B",
+      "explanation": "Ma trận cỡ $m \\times p$ nhân ma trận cỡ $p \\times n$ cho ra ma trận cỡ $m \\times n$, do đó $AB$ có cỡ $2 \\times 4$."
+    },
+    {
+      "question_id": "OBJ_ALG_08",
+      "subject": "algebra",
+      "topic": "matrix",
+      "subtopic": "tính không giao hoán của phép nhân ma trận",
+      "difficulty": "medium",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Phép nhân hai ma trận vuông cùng cấp luôn có tính giao hoán, tức là $AB = BA$ với mọi $A, B$.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "False",
+      "explanation": "Nhìn chung phép nhân ma trận không giao hoán ($AB \\neq BA$), chỉ giao hoán trong các trường hợp đặc biệt."
+    },
+    {
+      "question_id": "OBJ_ALG_09",
+      "subject": "algebra",
+      "topic": "rank",
+      "subtopic": "hạng ma trận bằng biến đổi sơ cấp",
+      "difficulty": "medium",
+      "question_type": "mcq",
+      "prompt_latex": "Hạng của ma trận $A = \\begin{pmatrix} 1 & 2 & 3 \\\\ 2 & 4 & 6 \\\\ 0 & 1 & 1 \\end{pmatrix}$ bằng:",
+      "options": [
+        { "key": "A", "label": "$1$" },
+        { "key": "B", "label": "$2$" },
+        { "key": "C", "label": "$3$" },
+        { "key": "D", "label": "$0$" }
+      ],
+      "correct_option": "B",
+      "explanation": "Hàng $2$ bằng $2$ lần hàng $1$ nên khử hàng $2$ còn $0$. Hai hàng còn lại $(1, 2, 3)$ và $(0, 1, 1)$ độc lập tuyến tính nên $\\operatorname{rank}(A) = 2$."
+    },
+    {
+      "question_id": "OBJ_ALG_10",
+      "subject": "algebra",
+      "topic": "rank",
+      "subtopic": "bất biến hạng qua phép biến đổi sơ cấp",
+      "difficulty": "easy",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Các phép biến đổi sơ cấp trên hàng không làm thay đổi hạng của ma trận.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "True",
+      "explanation": "Đổi chỗ hai hàng, nhân một hàng với hằng số khác $0$, hoặc cộng bội một hàng vào hàng khác đều bảo toàn không gian hàng và hạng ma trận."
+    },
+    {
+      "question_id": "OBJ_ALG_11",
+      "subject": "algebra",
+      "topic": "vector_space",
+      "subtopic": "số chiều và cơ sở của không gian R^n",
+      "difficulty": "medium",
+      "question_type": "mcq",
+      "prompt_latex": "Trong không gian vectơ $\\mathbb{R}^{3}$, số lượng vectơ trong mọi cơ sở bất kỳ của $\\mathbb{R}^{3}$ bằng:",
+      "options": [
+        { "key": "A", "label": "$1$" },
+        { "key": "B", "label": "$2$" },
+        { "key": "C", "label": "$3$" },
+        { "key": "D", "label": "Phụ thuộc vào cách chọn cơ sở" }
+      ],
+      "correct_option": "C",
+      "explanation": "Mọi cơ sở của cùng một không gian vectơ hữu hạn chiều đều có cùng số phần tử bằng số chiều của không gian đó; $\\dim(\\mathbb{R}^{3}) = 3$."
+    },
+    {
+      "question_id": "OBJ_ALG_12",
+      "subject": "algebra",
+      "topic": "vector_space",
+      "subtopic": "phụ thuộc tuyến tính khi số vectơ vượt quá số chiều",
+      "difficulty": "hard",
+      "question_type": "true_false",
+      "prompt_latex": "Khẳng định sau đúng hay sai: Một hệ gồm $4$ vectơ bất kỳ trong $\\mathbb{R}^{3}$ luôn phụ thuộc tuyến tính.",
+      "options": [
+        { "key": "True", "label": "Đúng" },
+        { "key": "False", "label": "Sai" }
+      ],
+      "correct_option": "True",
+      "explanation": "Trong không gian $n$ chiều, mọi hệ gồm nhiều hơn $n$ vectơ đều phụ thuộc tuyến tính; ở đây $4 > \\dim(\\mathbb{R}^{3}) = 3$."
+    }
+  ]
+}

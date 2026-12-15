@@ -14,7 +14,7 @@ import html
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import pandas as pd
 import streamlit as st
@@ -58,7 +58,27 @@ _SUBMISSION_MODE_LABELS: dict[str, str] = {
 _TEACHER_VIEWS: dict[str, str] = {
     "sessions": "Kết quả & chốt điểm",
     "students": "Danh sách sinh viên",
+    "classes": "Lớp học phần",
+    "bank": "Kho đề & Bài thi",
     "questions": "Câu hỏi bắt buộc",
+}
+
+_SUBJECT_TOPICS: dict[str, list[str]] = {
+    "calculus": ["limit", "derivative", "integral"],
+    "algebra": ["determinant", "linear_system", "matrix", "rank", "vector_space"],
+}
+
+_CHECK_TYPE_LABELS: dict[str, str] = {
+    "value": "Giá trị số / biểu thức (value)",
+    "limit": "Giới hạn (limit)",
+    "derivative": "Đạo hàm (derivative)",
+    "antiderivative": "Nguyên hàm (antiderivative)",
+    "definite_integral": "Tích phân xác định (definite_integral)",
+    "matrix": "Ma trận (matrix)",
+    "condition": "Điều kiện tham số (condition)",
+    "vector": "Bộ số / vectơ (vector)",
+    "tuple_values": "Bộ giá trị số (tuple_values)",
+    "nullspace_basis": "Cơ sở không gian nghiệm (nullspace_basis)",
 }
 
 _CHANGE_TYPE_LABELS: dict[str, str] = {
@@ -166,8 +186,20 @@ def _render_overview(
     )
 
 
-def _render_teacher_nav(session_count: int, student_count: int, mandatory_count: int) -> str:
-    captions = [str(session_count), str(student_count), str(mandatory_count)]
+def _render_teacher_nav(
+    session_count: int,
+    student_count: int,
+    class_count: int,
+    exam_count: int,
+    mandatory_count: int,
+) -> str:
+    captions = [
+        str(session_count),
+        str(student_count),
+        str(class_count),
+        str(exam_count),
+        str(mandatory_count),
+    ]
     with st.container(key="sc_tabs_teacher_nav", width="content"):
         view = st.radio(
             "Chức năng giảng viên",
@@ -192,7 +224,10 @@ def _clear_filters() -> None:
     st.session_state["td_filter_flags"] = False
 
 
-def _render_filters(client: SocraApiClient) -> tuple[list[dict[str, Any]], str]:
+def _render_filters(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> tuple[list[dict[str, Any]], str]:
     """Draw the filter row. Returns the matching sessions and a key naming the filter."""
     with st.container(key="sc_filters", horizontal=True, vertical_alignment="bottom"):
         level_slot = st.container(key="sc_tabs_level", width="content")
@@ -215,6 +250,7 @@ def _render_filters(client: SocraApiClient) -> tuple[list[dict[str, Any]], str]:
         subject=None if subject == "all" else subject,
         only_flagged=only_flagged,
         search_query=query or "",
+        actor=current_user,
     )
     # Each tab shows how many sessions it holds under the other filters.
     counts = Counter(s["understanding_level"] for s in in_scope)
@@ -300,7 +336,11 @@ def _render_session_list(rows: list[dict[str, Any]], filter_key: str) -> str:
     return rows[index]["session_id"]
 
 
-def _render_session_evidence(client: SocraApiClient, evidence: dict[str, Any]) -> None:
+def _render_session_evidence(
+    client: SocraApiClient,
+    evidence: dict[str, Any],
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     session: dict[str, Any] = evidence.get("session") or {}
     problem: dict[str, Any] = evidence.get("problem") or {}
     evaluation: dict[str, Any] = evidence.get("evaluation") or {}
@@ -369,13 +409,14 @@ def _render_session_evidence(client: SocraApiClient, evidence: dict[str, Any]) -
     with tab_photo:
         _render_ocr(session)
     with tab_decision:
-        _render_teacher_decision(client, session, evaluation)
+        _render_teacher_decision(client, session, evaluation, current_user=current_user)
 
 
 def _render_teacher_decision(
     client: SocraApiClient,
     session: dict[str, Any],
     evaluation: dict[str, Any],
+    current_user: Optional[dict[str, Any]] = None,
 ) -> None:
     sid = str(session.get("session_id", ""))
     ai_level = evaluation.get("understanding_level", "ChuaHieu")
@@ -445,6 +486,7 @@ def _render_teacher_decision(
                     teacher_level=decided_level,
                     teacher_score_10=float(decided_score),
                     teacher_note=decided_note,
+                    actor=current_user,
                 )
                 st.session_state["td_flash_msg"] = (
                     f"Đã lưu quyết định cuối cho {session.get('user_id')}: "
@@ -456,7 +498,7 @@ def _render_teacher_decision(
     elif reset:
         with feedback:
             try:
-                client.clear_teacher_decision(session_id=sid)
+                client.clear_teacher_decision(session_id=sid, actor=current_user)
                 st.session_state["td_flash_msg"] = f"Đã khôi phục kết quả gợi ý AI cho {session.get('user_id')}."
                 st.rerun()
             except Exception as exc:
@@ -595,15 +637,19 @@ def _render_ocr(session: dict[str, Any]) -> None:
         st.markdown(f"{plain_markdown(step.get('text') or '')}\n\n{inline_math(step.get('latex') or '')}")
 
 
-def _render_sessions_view(client: SocraApiClient, all_sessions: list[dict[str, Any]]) -> None:
+def _render_sessions_view(
+    client: SocraApiClient,
+    all_sessions: list[dict[str, Any]],
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     if not all_sessions:
         st.info(
-            "Chưa có phiên nào hoàn tất. Chuyển sang mục **Sinh viên**, làm một bài rồi bấm **Xem kết quả**, "
+            "Chưa có phiên nào hoàn tất. Khi sinh viên làm xong một bài và bấm **Xem kết quả**, "
             "phiên đó sẽ hiện ở đây."
         )
         return
 
-    rows, filter_key = _render_filters(client)
+    rows, filter_key = _render_filters(client, current_user=current_user)
     if not rows:
         st.warning("Không có phiên nào khớp bộ lọc.")
         st.button("Xóa bộ lọc", on_click=_clear_filters, key="td_clear_filters")
@@ -613,11 +659,11 @@ def _render_sessions_view(client: SocraApiClient, all_sessions: list[dict[str, A
     with col_list, st.container(key="sc_sessions"):
         session_id = _render_session_list(rows, filter_key)
     with col_evidence, st.container(key="sc_evidence"):
-        evidence = client.get_session_evidence(session_id)
+        evidence = client.get_session_evidence(session_id, actor=current_user)
         if evidence is None:
             st.error("Không tìm thấy minh chứng của phiên này. Bấm Tải lại để cập nhật danh sách.")
         else:
-            _render_session_evidence(client, evidence)
+            _render_session_evidence(client, evidence, current_user=current_user)
     scroll_to_top(session_id, panel_key="sc_evidence")
 
 
@@ -625,7 +671,10 @@ def _render_sessions_view(client: SocraApiClient, all_sessions: list[dict[str, A
 # View 2: Student Roster Management (Add / Update Student)
 # ---------------------------------------------------------------------------
 
-def _render_students_view(client: SocraApiClient) -> None:
+def _render_students_view(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     if st.session_state.pop("td_clear_student_form", False):
         st.session_state["td_add_student_id"] = ""
         st.session_state["td_add_student_name"] = ""
@@ -668,6 +717,7 @@ def _render_students_view(client: SocraApiClient) -> None:
                             user_id=clean_id,
                             full_name=full_name,
                             class_name=class_name,
+                            actor=current_user,
                         )
                         st.session_state["td_clear_student_form"] = True
                         st.session_state["td_flash_msg"] = f"Đã lưu sinh viên {clean_id} vào danh sách lớp."
@@ -676,7 +726,7 @@ def _render_students_view(client: SocraApiClient) -> None:
                         st.error(sanitize_error_message(exc))
 
     with col_roster:
-        all_students = client.list_students()
+        all_students = client.list_students(actor=current_user)
         classes = sorted({s["class_name"] for s in all_students if s.get("class_name")})
         with st.container(key="sc_roster_filters", horizontal=True, vertical_alignment="bottom"):
             selected_class = st.selectbox(
@@ -695,6 +745,7 @@ def _render_students_view(client: SocraApiClient) -> None:
         rows = client.list_students(
             class_name=None if selected_class == "all" else selected_class,
             search_query=roster_q or "",
+            actor=current_user,
         )
         st.html(
             f'<div class="sc-titleline"><h2>Danh sách lớp</h2>'
@@ -738,10 +789,205 @@ def _render_students_view(client: SocraApiClient) -> None:
 
 
 # ---------------------------------------------------------------------------
-# View 3: Mandatory / Pinned Questions Configuration
+# View 3: Course Classes & Student Enrollment (Phase 7.1 LMS)
 # ---------------------------------------------------------------------------
 
-def _render_questions_view(client: SocraApiClient) -> None:
+def _render_classes_view(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
+    if st.session_state.pop("td_clear_class_form", False):
+        st.session_state["td_class_code"] = ""
+        st.session_state["td_class_name"] = ""
+        st.session_state["td_class_desc"] = ""
+
+    col_form, col_manage = st.columns([1, 1.65], gap="large")
+    with col_form, st.container(key="sc_card_class_create"):
+        st.html("<h2>Tạo lớp học phần mới</h2>")
+        st.caption(
+            "Tạo lớp học phần theo môn để ghi danh sinh viên và gắn ngữ cảnh lớp cho bài vấn đáp."
+        )
+        class_code = st.text_input(
+            "Mã lớp học phần",
+            placeholder="Ví dụ: ALG1-K69",
+            key="td_class_code",
+        )
+        class_name = st.text_input(
+            "Tên lớp học phần",
+            placeholder="Ví dụ: Đại số tuyến tính - Nhóm 01",
+            key="td_class_name",
+        )
+        subject = st.selectbox(
+            "Môn học",
+            options=list(SUBJECT_LABELS),
+            format_func=SUBJECT_LABELS.__getitem__,
+            key="td_class_subject",
+        )
+        description = st.text_area(
+            "Mô tả (không bắt buộc)",
+            placeholder="Ghi chú lịch học, phòng học hoặc yêu cầu chuyên cần.",
+            height=84,
+            key="td_class_desc",
+        )
+        feedback = st.container()
+        with st.container(key="sc_actions_create_class", horizontal=True):
+            st.html('<p class="sc-note">Mã lớp là duy nhất và tự động viết hoa.</p>')
+            create_btn = st.button("Tạo lớp học phần", type="primary", key="td_btn_create_class")
+
+        if create_btn:
+            with feedback:
+                if not (class_code or "").strip() or not (class_name or "").strip():
+                    st.warning("Nhập đầy đủ mã lớp và tên lớp học phần.")
+                else:
+                    try:
+                        created = client.create_class(
+                            class_code=class_code,
+                            class_name=class_name,
+                            subject=subject,
+                            description=description,
+                            actor=current_user,
+                        )
+                        st.session_state["td_clear_class_form"] = True
+                        st.session_state["td_flash_msg"] = (
+                            f"Đã tạo lớp {created['class_code']} — {created['class_name']}."
+                        )
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(sanitize_error_message(exc))
+
+    with col_manage:
+        classes = client.list_classes(actor=current_user)
+        st.html(
+            f'<div class="sc-titleline"><h2>Các lớp học phần</h2>'
+            f"<span>{len(classes)} lớp</span></div>"
+        )
+        if not classes:
+            st.info("Chưa có lớp học phần nào. Tạo lớp mới ở khung bên trái để bắt đầu ghi danh sinh viên.")
+            return
+
+        cls_df = pd.DataFrame(
+            {
+                "Mã lớp": [c["class_code"] for c in classes],
+                "Tên lớp": [c["class_name"] for c in classes],
+                "Môn học": [SUBJECT_LABELS.get(c["subject"], c["subject"]) for c in classes],
+                "Giảng viên": [c.get("teacher_name") or c.get("teacher_id") or "" for c in classes],
+                "Sĩ số": [int(c.get("student_count") or 0) for c in classes],
+            }
+        )
+        st.dataframe(
+            cls_df,
+            hide_index=True,
+            width="stretch",
+            height=_HEADER_HEIGHT + min(len(classes), 8) * _ROW_HEIGHT,
+            row_height=_ROW_HEIGHT,
+            key="td_classes_table",
+        )
+
+        st.divider()
+        st.html("<h3>Ghi danh sinh viên vào lớp</h3>")
+        class_map = {c["class_id"]: c for c in classes}
+        selected_cid = st.selectbox(
+            "Chọn lớp học phần",
+            options=list(class_map),
+            format_func=lambda cid: f"{class_map[cid]['class_code']} — {class_map[cid]['class_name']}",
+            key="td_enroll_class_id",
+        )
+
+        all_students = client.list_students(actor=current_user)
+        enrolled = client.list_class_students(selected_cid, actor=current_user)
+        enrolled_ids = {s["user_id"] for s in enrolled}
+        available = [s for s in all_students if s["user_id"] not in enrolled_ids]
+
+        if available:
+            student_map = {s["user_id"]: s for s in available}
+            col_pick, col_btn = st.columns([2.2, 1], gap="medium")
+            with col_pick:
+                chosen_sid = st.selectbox(
+                    "Chọn sinh viên để ghi danh",
+                    options=list(student_map),
+                    format_func=lambda sid: (
+                        f"{sid} — {student_map[sid].get('full_name') or 'Chưa cập nhật tên'}"
+                    ),
+                    key="td_enroll_student_id",
+                )
+            with col_btn:
+                st.html('<p class="sc-fieldlabel">&nbsp;</p>')
+                do_enroll = st.button(
+                    "Ghi danh vào lớp",
+                    type="primary",
+                    width="stretch",
+                    key="td_btn_enroll_student",
+                )
+            if do_enroll:
+                try:
+                    client.enroll_student(
+                        class_id=selected_cid,
+                        student_id=chosen_sid,
+                        actor=current_user,
+                    )
+                    st.session_state["td_flash_msg"] = (
+                        f"Đã ghi danh sinh viên {chosen_sid} vào lớp {class_map[selected_cid]['class_code']}."
+                    )
+                    st.rerun()
+                except Exception as exc:
+                    st.error(sanitize_error_message(exc))
+        else:
+            st.caption("Tất cả sinh viên hiện có đã được ghi danh vào lớp này.")
+
+        st.html(
+            f'<div class="sc-titleline" style="margin-top:0.75rem"><h3>Sinh viên trong lớp '
+            f'{html.escape(class_map[selected_cid]["class_code"])}</h3>'
+            f"<span>{len(enrolled)} sinh viên</span></div>"
+        )
+        if not enrolled:
+            st.caption("Lớp này chưa có sinh viên nào được ghi danh.")
+        else:
+            enrolled_rows = "".join(
+                "<tr>"
+                f"<td><strong>{html.escape(str(s['user_id']))}</strong></td>"
+                f"<td>{html.escape(str(s.get('full_name') or '—'))}</td>"
+                f"<td>{html.escape(str(s.get('class_name') or '—'))}</td>"
+                f'<td class="num">{int(s.get("completed_sessions") or 0)}</td>'
+                "</tr>"
+                for s in enrolled
+            )
+            st.html(
+                '<table class="sc-meters"><thead><tr>'
+                '<th scope="col">Mã SV</th><th scope="col">Họ tên</th>'
+                '<th scope="col">Lớp hành chính</th><th scope="col" class="num">Số phiên</th>'
+                f'</tr></thead><tbody>{enrolled_rows}</tbody></table>'
+            )
+
+            col_rm_pick, col_rm_btn = st.columns([2.2, 1], gap="medium")
+            with col_rm_pick:
+                rm_sid = st.selectbox(
+                    "Gỡ sinh viên khỏi lớp",
+                    options=[s["user_id"] for s in enrolled],
+                    key="td_remove_student_id",
+                )
+            with col_rm_btn:
+                st.html('<p class="sc-fieldlabel">&nbsp;</p>')
+                do_remove = st.button("Gỡ ghi danh", width="stretch", key="td_btn_remove_enrollment")
+            if do_remove:
+                client.remove_enrollment(
+                    class_id=selected_cid,
+                    student_id=rm_sid,
+                    actor=current_user,
+                )
+                st.session_state["td_flash_msg"] = (
+                    f"Đã gỡ sinh viên {rm_sid} khỏi lớp {class_map[selected_cid]['class_code']}."
+                )
+                st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# View 4: Mandatory / Pinned Questions Configuration
+# ---------------------------------------------------------------------------
+
+def _render_questions_view(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     st.caption(
         "Đánh dấu bài trọng tâm và ghim sẵn câu biến thể Tầng 2/3 chắc chắn phải hỏi. "
         "Khi sinh viên làm bài đã ghim, hệ thống sẽ hỏi đúng biến thể được chọn thay vì lấy ngẫu nhiên."
@@ -865,6 +1111,7 @@ def _render_questions_view(client: SocraApiClient) -> None:
                         pinned_tier2_template_id=pinned_t2 or None,
                         pinned_tier3_template_id=pinned_t3 or None,
                         custom_tier1_question=custom_t1,
+                        actor=current_user,
                     )
                     st.session_state["td_flash_msg"] = f"Đã lưu cấu hình câu hỏi bắt buộc cho {selected_pid}."
                     st.rerun()
@@ -879,6 +1126,7 @@ def _render_questions_view(client: SocraApiClient) -> None:
                         pinned_tier2_template_id=None,
                         pinned_tier3_template_id=None,
                         custom_tier1_question="",
+                        actor=current_user,
                     )
                     st.session_state["td_flash_msg"] = f"Đã đặt lại cấu hình mặc định cho {selected_pid}."
                     st.rerun()
@@ -921,19 +1169,538 @@ def _render_questions_view(client: SocraApiClient) -> None:
 
 
 # ---------------------------------------------------------------------------
+# View 5: Shared vs Class Question Banks & Hybrid Exam Builder (Phase 7.2A)
+# ---------------------------------------------------------------------------
+
+def _render_bank_view(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
+    exams_api = client.exams
+    if exams_api is None:
+        st.warning("Phân hệ Kho đề & Bài thi hỗn hợp hiện chưa được kích hoạt.")
+        return
+
+    actor = current_user or {"user_id": "GV_001", "role": "teacher", "is_active": True}
+
+    if st.session_state.pop("td_clear_obj_form", False):
+        st.session_state["td_bank_obj_prompt"] = ""
+        st.session_state["td_bank_obj_opt_a"] = ""
+        st.session_state["td_bank_obj_opt_b"] = ""
+        st.session_state["td_bank_obj_opt_c"] = ""
+        st.session_state["td_bank_obj_opt_d"] = ""
+        st.session_state["td_bank_obj_explanation"] = ""
+    if st.session_state.pop("td_clear_essay_form", False):
+        st.session_state["td_bank_essay_prompt"] = ""
+        st.session_state["td_bank_essay_answer"] = ""
+        st.session_state["td_bank_essay_sympy"] = ""
+    if st.session_state.pop("td_clear_exam_form", False):
+        st.session_state["td_exam_title"] = ""
+
+    st.caption(
+        "Quản lý tách biệt Kho đề dùng chung (16 đề gốc + ngân hàng trắc nghiệm/Đúng-Sai chuẩn) "
+        "và Kho đề riêng theo từng lớp học phần; lắp ráp bài thi hỗn hợp để giao cho sinh viên."
+    )
+
+    tab_shared, tab_class, tab_exams = st.tabs(
+        ["Kho đề dùng chung", "Kho đề riêng theo lớp", "Bài thi hỗn hợp"]
+    )
+
+    # ---- Sub-tab 1: Shared Bank ----
+    with tab_shared:
+        shared_subject = st.selectbox(
+            "Lọc môn học (Kho chung)",
+            options=["all", *SUBJECT_LABELS],
+            format_func=lambda s: "Tất cả môn" if s == "all" else SUBJECT_LABELS[s],
+            key="td_bank_shared_subject",
+            width=220,
+        )
+        subj_arg = None if shared_subject == "all" else shared_subject
+        shared_essays = exams_api.list_essay_problems(
+            subject=subj_arg, scope="shared", actor=actor, include_answers=True
+        )
+        shared_objs = exams_api.list_objective_questions(
+            subject=subj_arg, scope="shared", actor=actor, include_answers=True
+        )
+
+        st.html(
+            f'<div class="sc-titleline"><h3>Ngân hàng câu hỏi khách quan dùng chung</h3>'
+            f"<div>{chip('Kho đề chung', 'hieu', 'check')} <span>{len(shared_objs)} câu</span></div></div>"
+        )
+        if shared_objs:
+            obj_df = pd.DataFrame(
+                {
+                    "Mã câu": [q["question_id"] for q in shared_objs],
+                    "Môn": [SUBJECT_LABELS.get(q["subject"], q["subject"]) for q in shared_objs],
+                    "Chuyên đề": [TOPIC_LABELS.get(q["topic"], q["topic"]) for q in shared_objs],
+                    "Loại": ["Trắc nghiệm" if q["question_type"] == "mcq" else "Đúng/Sai" for q in shared_objs],
+                    "Độ khó": [DIFFICULTY_LABELS.get(q["difficulty"], q["difficulty"]) for q in shared_objs],
+                    "Đáp án": [q.get("correct_option", "") for q in shared_objs],
+                }
+            )
+            st.dataframe(
+                obj_df,
+                hide_index=True,
+                width="stretch",
+                height=_HEADER_HEIGHT + min(len(shared_objs), 10) * _ROW_HEIGHT,
+                row_height=_ROW_HEIGHT,
+                key="td_shared_obj_table",
+            )
+        else:
+            st.info("Chưa có câu hỏi khách quan dùng chung.")
+
+        st.html(
+            f'<div class="sc-titleline" style="margin-top:1rem"><h3>Ngân hàng đề tự luận dùng chung (Gói 1)</h3>'
+            f"<span>{len(shared_essays)} đề gốc</span></div>"
+        )
+        if shared_essays:
+            essay_df = pd.DataFrame(
+                {
+                    "Mã đề": [p["problem_id"] for p in shared_essays],
+                    "Môn": [SUBJECT_LABELS.get(p["subject"], p["subject"]) for p in shared_essays],
+                    "Chuyên đề": [TOPIC_LABELS.get(p["topic"], p["topic"]) for p in shared_essays],
+                    "Độ khó": [DIFFICULTY_LABELS.get(p["difficulty"], p["difficulty"]) for p in shared_essays],
+                    "Kiểu chấm": [p.get("check_type", "") for p in shared_essays],
+                }
+            )
+            st.dataframe(
+                essay_df,
+                hide_index=True,
+                width="stretch",
+                height=_HEADER_HEIGHT + min(len(shared_essays), 10) * _ROW_HEIGHT,
+                row_height=_ROW_HEIGHT,
+                key="td_shared_essay_table",
+            )
+
+    # ---- Sub-tab 2: Class-Private Bank ----
+    with tab_class:
+        classes = client.list_classes(actor=current_user)
+        if not classes:
+            st.info("Chưa có lớp học phần nào. Hãy tạo lớp ở tab Lớp học phần trước khi thêm câu hỏi riêng.")
+        else:
+            class_map = {c["class_id"]: c for c in classes}
+            selected_cid = st.selectbox(
+                "Chọn lớp học phần sở hữu kho đề riêng",
+                options=list(class_map),
+                format_func=lambda cid: (
+                    f"{class_map[cid]['class_code']} — {class_map[cid]['class_name']} "
+                    f"({SUBJECT_LABELS.get(class_map[cid]['subject'], class_map[cid]['subject'])})"
+                ),
+                key="td_bank_class_select",
+            )
+            cls_info = class_map[selected_cid]
+            cls_subject = str(cls_info["subject"])
+            topic_options = _SUBJECT_TOPICS.get(cls_subject, list(TOPIC_LABELS))
+
+            st.html(
+                chip_row(
+                    [
+                        chip(f"Kho riêng · {cls_info['class_code']}", "blue", "lock"),
+                        chip(SUBJECT_LABELS.get(cls_subject, cls_subject)),
+                        chip("Sinh viên lớp khác không thể thấy", "", "lock"),
+                    ]
+                )
+            )
+
+            col_obj_form, col_essay_form = st.columns(2, gap="large")
+            with col_obj_form, st.container(key="sc_card_class_obj"):
+                st.html("<h3>Thêm câu Trắc nghiệm / Đúng-Sai riêng</h3>")
+                obj_type = st.radio(
+                    "Định dạng câu hỏi",
+                    options=["mcq", "true_false"],
+                    format_func=lambda t: "Trắc nghiệm (4 lựa chọn)" if t == "mcq" else "Đúng / Sai",
+                    horizontal=True,
+                    key="td_bank_obj_type",
+                )
+                obj_topic = st.selectbox(
+                    "Chuyên đề",
+                    options=topic_options,
+                    format_func=lambda t: TOPIC_LABELS.get(t, t),
+                    key="td_bank_obj_topic",
+                )
+                obj_diff = st.selectbox(
+                    "Độ khó",
+                    options=["easy", "medium", "hard"],
+                    index=1,
+                    format_func=lambda d: DIFFICULTY_LABELS.get(d, d),
+                    key="td_bank_obj_difficulty",
+                )
+                obj_prompt = st.text_area(
+                    "Nội dung câu hỏi (hỗ trợ LaTeX $...$)",
+                    placeholder=r"Ví dụ: Tính $\lim_{x \to 0} \frac{\sin(5x)}{x}$.",
+                    height=88,
+                    key="td_bank_obj_prompt",
+                )
+                if obj_type == "mcq":
+                    opt_a = st.text_input("Lựa chọn A", key="td_bank_obj_opt_a", placeholder="$1$")
+                    opt_b = st.text_input("Lựa chọn B", key="td_bank_obj_opt_b", placeholder="$5$")
+                    opt_c = st.text_input("Lựa chọn C", key="td_bank_obj_opt_c", placeholder="$0$")
+                    opt_d = st.text_input("Lựa chọn D", key="td_bank_obj_opt_d", placeholder="$\\frac{1}{5}$")
+                    obj_correct = st.selectbox(
+                        "Đáp án đúng",
+                        options=["A", "B", "C", "D"],
+                        key="td_bank_obj_correct_mcq",
+                    )
+                    built_options: list[dict[str, str]] = [
+                        {"key": "A", "label": opt_a},
+                        {"key": "B", "label": opt_b},
+                        {"key": "C", "label": opt_c},
+                        {"key": "D", "label": opt_d},
+                    ]
+                else:
+                    obj_correct = st.radio(
+                        "Đáp án đúng",
+                        options=["True", "False"],
+                        format_func=lambda v: "Đúng" if v == "True" else "Sai",
+                        horizontal=True,
+                        key="td_bank_obj_correct_tf",
+                    )
+                    built_options = [
+                        {"key": "True", "label": "Đúng"},
+                        {"key": "False", "label": "Sai"},
+                    ]
+                obj_explanation = st.text_input(
+                    "Giải thích ngắn (chỉ hiện sau khi SV nộp bài)",
+                    key="td_bank_obj_explanation",
+                )
+                obj_fb = st.container()
+                if st.button("Lưu câu hỏi riêng cho lớp", type="primary", key="td_btn_create_class_obj"):
+                    with obj_fb:
+                        try:
+                            created_q = exams_api.create_class_objective_question(
+                                actor=actor,
+                                class_id=selected_cid,
+                                subject=cls_subject,
+                                topic=obj_topic,
+                                question_type=obj_type,
+                                prompt_latex=obj_prompt,
+                                options=built_options,
+                                correct_option=obj_correct,
+                                explanation=obj_explanation,
+                                difficulty=obj_diff,
+                            )
+                            st.session_state["td_clear_obj_form"] = True
+                            st.session_state["td_flash_msg"] = (
+                                f"Đã thêm câu hỏi riêng {created_q['question_id']} vào lớp {cls_info['class_code']}."
+                            )
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(sanitize_error_message(exc))
+
+            with col_essay_form, st.container(key="sc_card_class_essay"):
+                st.html("<h3>Thêm đề Tự luận riêng cho lớp</h3>")
+                essay_topic = st.selectbox(
+                    "Chuyên đề (Tự luận)",
+                    options=topic_options,
+                    format_func=lambda t: TOPIC_LABELS.get(t, t),
+                    key="td_bank_essay_topic",
+                )
+                essay_diff = st.selectbox(
+                    "Độ khó (Tự luận)",
+                    options=["easy", "medium", "hard"],
+                    index=1,
+                    format_func=lambda d: DIFFICULTY_LABELS.get(d, d),
+                    key="td_bank_essay_difficulty",
+                )
+                essay_check = st.selectbox(
+                    "Kiểu kiểm tra SymPy",
+                    options=list(_CHECK_TYPE_LABELS),
+                    format_func=_CHECK_TYPE_LABELS.__getitem__,
+                    key="td_bank_essay_check_type",
+                )
+                essay_prompt = st.text_area(
+                    "Đề bài tự luận (LaTeX)",
+                    placeholder=r"Ví dụ: Tính định thức $\det\begin{pmatrix} 3 & 1 \\ 2 & 4 \end{pmatrix}$.",
+                    height=88,
+                    key="td_bank_essay_prompt",
+                )
+                essay_ans = st.text_input(
+                    "Đáp án chuẩn (LaTeX)",
+                    placeholder="Ví dụ: 10",
+                    key="td_bank_essay_answer",
+                )
+                essay_sympy = st.text_input(
+                    "Biểu thức SymPy (không bắt buộc)",
+                    placeholder="Để trống để hệ thống tự suy ra từ LaTeX",
+                    key="td_bank_essay_sympy",
+                )
+                essay_fb = st.container()
+                if st.button("Lưu đề tự luận riêng", type="primary", key="td_btn_create_class_essay"):
+                    with essay_fb:
+                        try:
+                            created_p = exams_api.create_class_essay_problem(
+                                actor=actor,
+                                class_id=selected_cid,
+                                subject=cls_subject,
+                                topic=essay_topic,
+                                prompt_latex=essay_prompt,
+                                expected_answer_latex=essay_ans,
+                                check_type=essay_check,
+                                difficulty=essay_diff,
+                                expected_answer_sympy=essay_sympy,
+                            )
+                            st.session_state["td_clear_essay_form"] = True
+                            st.session_state["td_flash_msg"] = (
+                                f"Đã thêm đề tự luận riêng {created_p['problem_id']} cho lớp {cls_info['class_code']}."
+                            )
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(sanitize_error_message(exc))
+
+            # Display existing class-private items
+            cls_objs = exams_api.list_objective_questions(
+                scope="class", class_id=selected_cid, actor=actor, include_answers=True
+            )
+            cls_essays = exams_api.list_essay_problems(
+                scope="class", class_id=selected_cid, actor=actor, include_answers=True
+            )
+            st.divider()
+            st.html(
+                f'<div class="sc-titleline"><h3>Câu hỏi riêng của lớp {html.escape(cls_info["class_code"])}</h3>'
+                f"<span>{len(cls_objs)} khách quan · {len(cls_essays)} tự luận</span></div>"
+            )
+            if not cls_objs and not cls_essays:
+                st.caption("Lớp này chưa có câu hỏi riêng nào. Dùng 2 khung phía trên để tạo mới.")
+            else:
+                combined_rows = [
+                    {
+                        "Mã": q["question_id"],
+                        "Loại": "Trắc nghiệm" if q["question_type"] == "mcq" else "Đúng/Sai",
+                        "Chuyên đề": TOPIC_LABELS.get(q["topic"], q["topic"]),
+                        "Đáp án chuẩn": q.get("correct_option", ""),
+                    }
+                    for q in cls_objs
+                ] + [
+                    {
+                        "Mã": p["problem_id"],
+                        "Loại": "Tự luận",
+                        "Chuyên đề": TOPIC_LABELS.get(p["topic"], p["topic"]),
+                        "Đáp án chuẩn": p.get("expected_answer_latex", ""),
+                    }
+                    for p in cls_essays
+                ]
+                st.dataframe(
+                    pd.DataFrame(combined_rows),
+                    hide_index=True,
+                    width="stretch",
+                    height=_HEADER_HEIGHT + min(len(combined_rows), 8) * _ROW_HEIGHT,
+                    row_height=_ROW_HEIGHT,
+                    key=f"td_class_bank_table_{selected_cid}",
+                )
+
+    # ---- Sub-tab 3: Hybrid Exam Builder & Published Exams ----
+    with tab_exams:
+        classes = client.list_classes(actor=current_user)
+        class_map = {c["class_id"]: c for c in classes}
+
+        col_build, col_list = st.columns([1.1, 1.45], gap="large")
+        with col_build, st.container(key="sc_card_exam_builder"):
+            st.html("<h3>Lắp ráp & Xuất bản bài thi hỗn hợp</h3>")
+            exam_title = st.text_input(
+                "Tên bài thi",
+                placeholder="Ví dụ: Kiểm tra giữa kỳ Đại số — Lớp ALG1-K69",
+                key="td_exam_title",
+            )
+            exam_scope = st.radio(
+                "Phạm vi bài thi",
+                options=["shared", "class"],
+                format_func=lambda s: "Kho dùng chung (mọi sinh viên)" if s == "shared" else "Kho riêng theo lớp",
+                horizontal=True,
+                key="td_exam_scope",
+            )
+            exam_class_id: Optional[str] = None
+            if exam_scope == "class":
+                if not classes:
+                    st.warning("Cần tạo ít nhất một lớp học phần để xuất bản bài thi riêng theo lớp.")
+                else:
+                    exam_class_id = st.selectbox(
+                        "Chọn lớp áp dụng",
+                        options=list(class_map),
+                        format_func=lambda cid: f"{class_map[cid]['class_code']} — {class_map[cid]['class_name']}",
+                        key="td_exam_class_id",
+                    )
+
+            default_subj = str(class_map[exam_class_id]["subject"]) if exam_class_id else "calculus"
+            subj_opts = list(SUBJECT_LABELS)
+            exam_subject = st.selectbox(
+                "Môn học bài thi",
+                options=subj_opts,
+                index=subj_opts.index(default_subj) if default_subj in subj_opts else 0,
+                format_func=SUBJECT_LABELS.__getitem__,
+                key="td_exam_subject",
+            )
+
+            # Eligible questions: shared + (if class scope) that class's private items
+            avail_objs = exams_api.list_objective_questions(
+                subject=exam_subject, scope="shared", actor=actor, include_answers=True
+            )
+            avail_essays = exams_api.list_essay_problems(
+                subject=exam_subject, scope="shared", actor=actor, include_answers=True
+            )
+            if exam_scope == "class" and exam_class_id:
+                avail_objs = (
+                    exams_api.list_objective_questions(
+                        subject=exam_subject,
+                        scope="class",
+                        class_id=exam_class_id,
+                        actor=actor,
+                        include_answers=True,
+                    )
+                    + avail_objs
+                )
+                avail_essays = (
+                    exams_api.list_essay_problems(
+                        subject=exam_subject,
+                        scope="class",
+                        class_id=exam_class_id,
+                        actor=actor,
+                        include_answers=True,
+                    )
+                    + avail_essays
+                )
+
+            obj_lookup = {q["question_id"]: q for q in avail_objs}
+            essay_lookup = {p["problem_id"]: p for p in avail_essays}
+
+            picked_objs = st.multiselect(
+                "Chọn câu Trắc nghiệm / Đúng-Sai",
+                options=list(obj_lookup),
+                format_func=lambda qid: (
+                    f"{qid} ({'Riêng' if obj_lookup[qid]['scope'] == 'class' else 'Chung'} · "
+                    f"{'MCQ' if obj_lookup[qid]['question_type'] == 'mcq' else 'Đ/S'} · "
+                    f"{TOPIC_LABELS.get(obj_lookup[qid]['topic'], obj_lookup[qid]['topic'])})"
+                ),
+                key=f"td_exam_obj_picks_{exam_scope}_{exam_subject}_{exam_class_id or 'none'}",
+            )
+            picked_essays = st.multiselect(
+                "Chọn câu Tự luận",
+                options=list(essay_lookup),
+                format_func=lambda pid: (
+                    f"{pid} ({'Riêng' if essay_lookup[pid]['scope'] == 'class' else 'Chung'} · "
+                    f"{TOPIC_LABELS.get(essay_lookup[pid]['topic'], essay_lookup[pid]['topic'])})"
+                ),
+                key=f"td_exam_essay_picks_{exam_scope}_{exam_subject}_{exam_class_id or 'none'}",
+            )
+            mandatory_essays = st.multiselect(
+                "Đánh dấu câu Tự luận bắt buộc vấn đáp (Tiêu chí 1)",
+                options=picked_essays,
+                key=f"td_exam_mandatory_{exam_scope}_{exam_subject}_{exam_class_id or 'none'}",
+            )
+            max_oral = st.selectbox(
+                "Số câu vấn đáp trọng tâm tối đa (giữ SLA ≤ 10 phút)",
+                options=[1, 2],
+                index=1,
+                key="td_exam_max_oral",
+            )
+
+            exam_fb = st.container()
+            if st.button("Xuất bản bài thi hỗn hợp", type="primary", key="td_btn_create_exam"):
+                with exam_fb:
+                    items_payload: list[dict[str, Any]] = []
+                    for qid in picked_objs:
+                        items_payload.append(
+                            {
+                                "item_type": obj_lookup[qid]["question_type"],
+                                "question_ref_id": qid,
+                                "points": 1.0,
+                                "is_mandatory_oral": False,
+                            }
+                        )
+                    for pid in picked_essays:
+                        items_payload.append(
+                            {
+                                "item_type": "essay",
+                                "question_ref_id": pid,
+                                "points": 3.0,
+                                "is_mandatory_oral": pid in mandatory_essays,
+                            }
+                        )
+                    try:
+                        created_exam = exams_api.create_exam(
+                            actor=actor,
+                            title=exam_title,
+                            subject=exam_subject,
+                            items=items_payload,
+                            scope=exam_scope,
+                            class_id=exam_class_id if exam_scope == "class" else None,
+                            config={"max_oral_items": int(max_oral)},
+                        )
+                        st.session_state["td_clear_exam_form"] = True
+                        st.session_state["td_flash_msg"] = (
+                            f"Đã xuất bản bài thi {created_exam['exam_id']} — {created_exam['title']}."
+                        )
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(sanitize_error_message(exc))
+
+        with col_list:
+            all_exams = exams_api.list_exams_for_user(actor=actor)
+            st.html(
+                f'<div class="sc-titleline"><h3>Danh sách bài thi đã xuất bản</h3>'
+                f"<span>{len(all_exams)} bài thi</span></div>"
+            )
+            if not all_exams:
+                st.caption("Chưa có bài thi nào.")
+            else:
+                exams_df = pd.DataFrame(
+                    {
+                        "Mã đề thi": [e["exam_id"] for e in all_exams],
+                        "Tên bài thi": [e["title"] for e in all_exams],
+                        "Môn": [SUBJECT_LABELS.get(e["subject"], e["subject"]) for e in all_exams],
+                        "Phạm vi": [
+                            f"Riêng · {e.get('class_code') or e.get('class_id')}"
+                            if e.get("scope") == "class"
+                            else "Kho chung"
+                            for e in all_exams
+                        ],
+                        "Cơ cấu": [
+                            f"{e['item_counts']['mcq']} MCQ · {e['item_counts']['true_false']} Đ/S · {e['item_counts']['essay']} Tự luận"
+                            for e in all_exams
+                        ],
+                    }
+                )
+                st.dataframe(
+                    exams_df,
+                    hide_index=True,
+                    width="stretch",
+                    height=_HEADER_HEIGHT + min(len(all_exams), 10) * _ROW_HEIGHT,
+                    row_height=_ROW_HEIGHT,
+                    key="td_exams_table",
+                )
+
+
+# ---------------------------------------------------------------------------
 # Entrypoint called from `src/ui/app.py`
 # ---------------------------------------------------------------------------
 
-def render_teacher_dashboard(client: SocraApiClient) -> None:
+def render_teacher_dashboard(
+    client: SocraApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
     """Render the Teacher Dashboard reading live data from SQLite via `SocraApiClient`."""
-    all_sessions = client.list_class_sessions()
-    students = client.list_students()
+    if current_user is not None and current_user.get("role") != "teacher":
+        st.error("Bạn không có quyền truy cập trang Giảng viên.")
+        return
+
+    all_sessions = client.list_class_sessions(actor=current_user)
+    students = client.list_students(actor=current_user)
+    classes = client.list_classes(actor=current_user)
     all_problems = client.list_problems()
     mandatory_count = _count_configured_problems(all_problems)
+    exam_count = 0
+    if client.exams is not None:
+        nav_actor = current_user or {"user_id": "GV_001", "role": "teacher", "is_active": True}
+        exam_count = len(client.exams.list_exams_for_user(actor=nav_actor))
 
     _render_overview(all_sessions, len(students), mandatory_count)
 
-    view = _render_teacher_nav(len(all_sessions), len(students), mandatory_count)
+    view = _render_teacher_nav(
+        len(all_sessions),
+        len(students),
+        len(classes),
+        exam_count,
+        mandatory_count,
+    )
     # Fixed container keeps Streamlit widget tree indices stable across reruns.
     with st.container(key="sc_teacher_flash"):
         flash = st.session_state.pop("td_flash_msg", None)
@@ -941,11 +1708,15 @@ def render_teacher_dashboard(client: SocraApiClient) -> None:
             st.success(flash)
 
     if view == "students":
-        _render_students_view(client)
+        _render_students_view(client, current_user=current_user)
+    elif view == "classes":
+        _render_classes_view(client, current_user=current_user)
+    elif view == "bank":
+        _render_bank_view(client, current_user=current_user)
     elif view == "questions":
-        _render_questions_view(client)
+        _render_questions_view(client, current_user=current_user)
     else:
-        _render_sessions_view(client, all_sessions)
+        _render_sessions_view(client, all_sessions, current_user=current_user)
 
 
 if __name__ == "__main__":  # pragma: no cover - direct run safety

@@ -221,6 +221,22 @@ def test_api_client_ocr_precomputed_confirm_persists_without_second_ocr_call(tmp
 # 3. Streamlit AppTest Widget-Level E2E Tests (AC1, AC2, AC3, AC4)
 # ---------------------------------------------------------------------------
 
+def _login_ui(at: AppTest, identifier: str, password: str = "Socra@2026") -> None:
+    """Authenticate through the real LMS login form."""
+    at.text_input(key="socra_login_identifier").set_value(identifier).run()
+    at.text_input(key="socra_login_password").set_value(password).run()
+    at.button(key="socra_btn_login").click().run()
+    assert not at.exception
+    assert at.session_state["socra_current_user"] is not None
+
+
+def _logout_ui(at: AppTest) -> None:
+    """Sign out via the real header logout button."""
+    at.sidebar.button(key="socra_btn_logout").click().run()
+    assert not at.exception
+    assert at.session_state["socra_current_user"] is None
+
+
 def test_streamlit_e2e_student_calc01_and_teacher_dashboard(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
@@ -230,6 +246,7 @@ def test_streamlit_e2e_student_calc01_and_teacher_dashboard(
 
     at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
     assert not at.exception
+    _login_ui(at, "sv_an")
 
     # Step 1: Enter LaTeX answer for CALC_01 and start Tier 1
     at.text_input(key="sf_direct_latex_input").set_value("1").run()
@@ -268,8 +285,9 @@ def test_streamlit_e2e_student_calc01_and_teacher_dashboard(
     assert at.session_state["sf_stage"] == "finished"
     assert at.session_state["sf_finish_response"]["score_breakdown"]["level"] == "Hieu"
 
-    # Step 5: Switch to Teacher Dashboard -> real SQLite session appears with evidence
-    at.sidebar.radio(key="socra_nav_role").set_value("teacher").run()
+    # Step 5: Log out student and log in as Teacher -> real SQLite session appears with evidence
+    _logout_ui(at)
+    _login_ui(at, "gv_demo")
     assert not at.exception
     assert len(at.dataframe) == 1
     assert len(at.dataframe[0].value) == 1
@@ -286,6 +304,7 @@ def test_streamlit_ui_ocr_confirm_and_sla_timeout_lock(
 
     at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
     assert not at.exception
+    _login_ui(at, "sv_an")
 
     # Simulate landing on OCR confirm stage with blurry + unparseable flags
     at.session_state["sf_problem_id"] = "CALC_01"
@@ -329,6 +348,7 @@ def test_ocr_confirm_without_an_answer_does_not_start_the_clock(
     monkeypatch.setenv("SOCRA_DB_PATH", str(tmp_path / "ui_ocr_empty.db"))
 
     at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    _login_ui(at, "sv_an")
     at.session_state["sf_problem_id"] = "CALC_01"
     at.session_state["sf_subject"] = "calculus"
     at.session_state["sf_ocr_result"] = {
@@ -372,6 +392,7 @@ def test_a_refused_click_is_explained_above_the_button(monkeypatch: pytest.Monke
         assert message < button, key
 
     at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    _login_ui(at, "sv_an")
     assert_message_above("btn_start_text_session", "Nhập đáp án cuối")
     assert_message_above("btn_run_ocr", "Chọn một ảnh")
 
@@ -466,8 +487,8 @@ def test_teacher_dashboard_add_student_pin_question_and_final_grade_decision(
     at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
     assert not at.exception
 
-    # 1. Switch to Teacher -> Danh sách sinh viên -> validate empty & add SV2024_Bao
-    at.sidebar.radio(key="socra_nav_role").set_value("teacher").run()
+    # 1. Log in as Teacher -> Danh sách sinh viên -> validate empty & add SV2024_Bao
+    _login_ui(at, "gv_demo")
     assert not at.exception
     at.radio(key="td_active_view").set_value("students").run()
     assert not at.exception
@@ -496,9 +517,9 @@ def test_teacher_dashboard_add_student_pin_question_and_final_grade_decision(
     assert len(at.dataframe) == 1
     assert "ALG_04" in list(at.dataframe[0].value["Mã đề"])
 
-    # 3. Switch to Student -> enter SV2024_Bao -> see roster recognition & mandatory badge -> take ALG_04
-    at.sidebar.radio(key="socra_nav_role").set_value("student").run()
-    at.text_input(key="sf_user_id_input").set_value("SV2024_Bao").run()
+    # 3. Log out Teacher & log in as Student SV2024_Bao -> see roster recognition & mandatory badge -> take ALG_04
+    _logout_ui(at)
+    _login_ui(at, "SV2024_Bao")
     assert any("Phạm Gia Bảo" in c.value for c in at.caption)
 
     at.radio(key="sf_subject_tabs").set_value("algebra").run()
@@ -524,8 +545,9 @@ def test_teacher_dashboard_add_student_pin_question_and_final_grade_decision(
     at.button(key="btn_finish_session").click().run()
     assert not at.exception
 
-    # 4. Switch back to Teacher -> Kết quả & chốt điểm -> override final grade to 8.5/10 ChuaChac
-    at.sidebar.radio(key="socra_nav_role").set_value("teacher").run()
+    # 4. Log out Student & log in as Teacher -> Kết quả & chốt điểm -> override final grade to 8.5/10 ChuaChac
+    _logout_ui(at)
+    _login_ui(at, "gv_demo")
     at.radio(key="td_active_view").set_value("sessions").run()
     assert not at.exception
     assert len(at.dataframe) == 1

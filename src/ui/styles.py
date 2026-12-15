@@ -259,6 +259,8 @@ def format_duration(milliseconds: object) -> str:
 def sanitize_error_message(exc: Exception) -> str:
     """Turn a raw exception into what happened and what to do next (never leaks API keys)."""
     msg = scrub_secrets(str(exc or "").strip())
+    if isinstance(exc, PermissionError):
+        return msg or "Bạn không có quyền thực hiện thao tác này."
     low = msg.lower()
     if "ready to finish" in low or "already completed" in low:
         return "Phiên vấn đáp đã đủ câu trả lời. Hãy bấm **Xem kết quả** để hoàn tất."
