@@ -1,13 +1,13 @@
 # STATUS — Socra (Nhóm HKT)
 
-## 1. Trạng thái các Phase & Phiên Subagent thực (Phase 7)
-- **Gói 1–6, G6-QA, G6-DEMO, G6-PITCH, G6-REPORT:** Đã xong — PASS AC (nền nhánh `feat/goi-6-pitch-deck`, commit `6dfe39a`, `284/284` test nền).
-- **Phase 7 — Mở rộng LMS, Phân quyền, Đa dạng đề & Vòng lặp ôn tập FSRS:** **HOÀN TẤT — PASS AC 100%** (`315/315` pytest pass, E2E trình duyệt thật 0 lỗi console/traceback).
-  - **Bước 0 Baseline QA** (`phase-qa`, `6554c9fb`): **PASS AC** (`284/284`, Streamlit OK, khóa SHA-256 `problems_*.json` & `docs/pitch/`).
-  - **Phase 7.1 — Nền LMS, Auth & Schema 16 bảng:** `phase-coder` (`f9fee1a0`) → `phase-qa` (`34eca5bd`) **PASS AC** (`293/293` + E2E Playwright đăng nhập, cô lập SV/GV, tạo lớp/ghi danh, `ALG_04` bền vững sau reload).
-  - **Phase 7.2A — Đa dạng đề, Kho chung/riêng & Chọn lọc vấn đáp 3 tiêu chí:** `phase-coder` (`45b6ca6f`) → `phase-qa` L1 (`0b881934`) `FAIL` (2 lỗi: `_derive_safe_sympy_expr` + rò rỉ `scope='class'` ở `list_problems`) → sửa L2 (`45b6ca6f`) → `phase-qa` L2 (`45c06cc4`) **PASS AC** (15/15 ca đủ 10 `check_type`, cô lập chặt `scope='class'`, `54/54` pass).
-  - **Phase 7.2B — Vòng lặp ôn tập (Mastery Gap Map + FSRS + Kho câu sai + Kiểm tra tổng Trước/Sau):** `phase-coder` (`e9c86652`) → `phase-qa` (`0cde326c`) **PASS AC** (`44/44` + 4 ca biên, 0 sửa `scoring.py`/`engine.py`).
-  - **Phase 7.3 — Tích hợp toàn hệ thống & Nghiệm thu cuối:** `phase-coder` (`e6207b71`) → `phase-qa` cuối (`d5a588a4`) **PASS AC** (`315/315` pytest + E2E trình duyệt thật liên hoàn GV→SV1→FSRS reload→Trước/Sau→cô lập SV2→GV chốt điểm + hồi quy `ALG_04`/`CALC_01`).
+## 1. Trạng thái các Phase & Phiên Subagent thực
+- **Gói 1–6 & Phase 7 (LMS, Phân quyền RBAC, Đa dạng đề & Vòng lặp FSRS):** **HOÀN TẤT — PASS AC 100%** (nhánh `main` commit `1def717`, `315/315` pytest pass, E2E trình duyệt thật 0 lỗi console/traceback).
+  - Phase 7 subagents: Baseline QA (`6554c9fb` PASS) → 7.1 (`f9fee1a0`→`34eca5bd` PASS) → 7.2A (`45b6ca6f`→`0b881934` FAIL→`45c06cc4` PASS) → 7.2B (`e9c86652`→`0cde326c` PASS) → 7.3 E2E (`e6207b71`→`d5a588a4` PASS).
+- **Đồng bộ Tài liệu Chung kết sau Phase 7 (`PITCH-P7`):** **HOÀN TẤT — 3/3 CỔNG ĐỒNG LOẠT PASS AC (Vòng 3)** trên cùng bản đóng băng cuối (`0` sửa code lõi `src/`/`data/problems/`/`tests/`, `315/315` pytest pass).
+  - **Coder** (`phase-coder`, `7a17fcef`, `Pitch & Report Author`): thực hiện 3 vòng L1 → L2 → L3.
+  - **Vòng 1:** Cổng 1 QA Kỹ thuật (`9505d8e5`, `FAIL`: vỡ Bảng ML do `\|`, lộ backtick trên `.docx`) · Cổng 2 AI Slop (`6a65fc5a`, `FAIL`: ảnh Phase 7 dọc dài, 6/11 slide dày chữ, 40 bullet đậm/13 `---`, tốc độ script) · Cổng 3 Khán giả/BGK (`60f8b48c`, `FAIL`: `8.0/8.3/8.0`, 4 `[BLOCKER]`).
+  - **Vòng 2:** Cổng 1 QA Kỹ thuật (`6c5d553a`, **`PASS AC`**) · Cổng 2 AI Slop (`fc13df4d`, `FAIL`: 0 nặng, còn 2 `[TRUNG BÌNH]` câu >60 từ & 6 nhãn SVG `<12px`/căn Slide 6) · Cổng 3 Khán giả/BGK (`654a7e8f`, **`PASS AC`**, `9.0/9.4/9.2`).
+  - **Vòng 3 (Chốt cuối đồng bộ 10/10 SHA-256):** Cổng 1 QA Kỹ thuật (`b308280b`, **`PASS AC`**: 11/11 slide 0 lỗi console/overflow, 0 `net::ERR_ABORTED`, `01:57`, 6/6 mốc tự dừng + `seeked`, Bảng ML 4 cột sạch, 0 backtick/Markdown thô, `315/315` pytest) · Cổng 2 AI Slop (`217bbfd8`, **`PASS AC`**: 0 nặng, 0 trung bình, 0 câu >55 từ, 129/129 SVG `<text> ≥ 12.0px`, 3 khung Slide 6 thẳng hàng, 11/11 footer HTML=PPTX) · Cổng 3 Khán giả/BGK (`6d7f42b8`, **`PASS AC`**: **`9.3 / 9.5 / 9.4`**, 0 `[BLOCKER]`, `1.402` từ / `600s`, max `153.8 wpm`, 16 Q&A `≤ 30s`).
 
 ## 2. Stack & Lệnh chạy
 - **Stack:** Python 3.12+, Streamlit, SQLite3 (16 bảng), SymPy, OpenCV, Pillow, NumPy, Pandas, Scikit-learn, Matplotlib, Google GenAI, OpenAI, Pydantic, Pytest.
@@ -25,7 +25,7 @@
 - `src/sympy_judge/`, `src/ocr/`, `src/ml/` — Trọng tài SymPy (10 `check_type`), OCR viết tay (`95%` trên `n=100`), huấn luyện ML (`train_eval.py`) — bảo toàn nguyên vẹn.
 - `src/core/` — `schema.sql` (16 bảng + migrate an toàn DB cũ), `db.py`, `sanitizer.py`, `scoring.py`, `prompts.py`, `engine.py`, `cli.py`, và **mới (Phase 7):** `auth.py` (PBKDF2 + token phiên + RBAC), `exam_engine.py` (thi hỗn hợp + kho chung/riêng + chọn lọc 3 tiêu chí), `learning_loop.py` (Bản đồ lỗ hổng + FSRS-4.5 + Kho câu sai/Lịch sử + Kiểm tra tổng Trước/Sau).
 - `src/ui/` — `app.py` (đăng nhập + 3 không gian SV + bảo vệ vai trò GV), `api_client.py` (cầu nối duy nhất + lazy facade `exams`/`learning`), `styles.py`, `theme.css` (Figma LMS light mode `#00629B`), `pages/student_flow.py`, `pages/teacher_dashboard.py` (5 tab gồm Lớp & Kho đề), và **mới (Phase 7):** `pages/exam_flow.py`, `pages/learning_hub.py`.
-- `docs/pitch/` — Toàn bộ slide, script, báo cáo `.docx/.pdf/.html/.md`, video, DB backup giữ nguyên vẹn.
+- `docs/pitch/` — Bộ tài liệu Chung kết đã đồng bộ trọn vẹn sau Phase 7: Hình 1 kiến trúc 16 bảng (`architecture_hinh1.svg/.png`), Slide 16:9 (`Socra_Pitch_Deck.html/.pptx`, 11 slide, Slide 10 video `01:57` 0 `ERR_ABORTED`), Script 10 phút + 16 câu Q&A (`pitch_script_10min.md`, `Socra_Pitch_Script_10min.docx`), Báo cáo 13 hình (`BaoCao_DuAn_Socra_HKT.md/.html/.docx/.pdf`), ảnh thật trong `report_assets/` (gitignored), cùng `Socra_Demo_Backup.mp4` (`01:57`) và `demo_backup.db` bảo toàn nguyên vẹn.
 - `tests/` — `test_sympy_judge.py`, `test_ocr.py`, `test_core.py`, `test_ui.py`, `test_ml.py`, và **mới (Phase 7):** `test_auth_lms.py`, `test_lms_exams.py`, `test_learning_loop.py`, `test_phase7_e2e.py`.
 
 ## 4. Quyết định kỹ thuật & Số liệu kiểm chứng chuẩn
@@ -33,10 +33,10 @@
 - **Đa dạng đề & Chọn lọc vấn đáp (7.2A):** 24 câu MCQ + Đúng/Sai chuẩn LaTeX, ẩn sạch đáp án/rubric/`subtopic` khi đang thi; tự suy diễn SymPy an toàn trên đủ 10 `check_type` cho đề tự luận riêng; chọn lọc tối đa 2 câu trọng tâm theo 3 tiêu chí (`MANDATORY_TEACHER`, `OBJECTIVE_WEAK_TOPIC`, `HIGH_RISK_OR_WRONG_ESSAY`) giữ SLA ≤ 10 phút.
 - **Vòng lặp ôn tập FSRS (7.2B):** Tổng hợp 3 nguồn không đếm trùng (`evaluations`, `exam_item_responses`, `comprehensive_tests`); bảo toàn bất biến `0%` ≠ `Chưa đủ dữ liệu` (câu bỏ trống/`parse_error` có `is_valid_evidence=0`, không vào mẫu số); FSRS-4.5 4 mức nhớ (`Quên/Khó/Tốt/Dễ`) chỉ tạo thẻ khi có dữ liệu hợp lệ và kẹp lịch theo ngày thi mục tiêu; Kiểm tra tổng chấm 100% server-side, chỉ mở Trước/Sau khi ≥ 2 mốc hợp lệ.
 - **Số liệu kiểm chứng Gói 1–6 giữ nguyên đồng bộ:** Vision OCR `95%` (`n=100`); `315/315` pytest pass; ML mô phỏng (`n=48`, `StratifiedGroupKFold(5)`): nghi oan nặng `0.0%`, nhạy Chưa hiểu `91.7%`, bắt `D_HocThuoc` `83.3%`, ROC-AUC `0.985`.
-- **Kiến trúc & Bảo mật Git:** Toàn bộ `src/ui/` (trừ `api_client.py`) có 0 import trực tiếp `src.core`/`sqlite3`/`sympy`; `.gitignore` chặn `.env`, `*.db`, `data/sessions_*.csv`, `docs/pitch/ml_report/`, `docs/pitch/*.mp4`.
+- **Kiến trúc & Bảo mật Git:** Toàn bộ `src/ui/` (trừ `api_client.py`) có 0 import trực tiếp `src.core`/`sqlite3`/`sympy`; `.gitignore` chặn `.env`, `*.db`, `data/sessions_*.csv`, `docs/pitch/ml_report/`, `docs/pitch/report_assets/`, `docs/pitch/*.mp4`, `docs/pitch/*.docx`, `docs/pitch/*.pdf`, `docs/pitch/*.pptx`.
 
 ## 5. Mock tạm / Nợ kỹ thuật / Giới hạn còn lại
-- Các lượt QA Phase 7 chạy offline với `LLM_PROVIDER=mock` và SQLite tạm cô lập (`SOCRA_DB_PATH`) để không đụng `.env`/DB gốc; khi chạy thật với Gemini API chỉ cần bỏ `LLM_PROVIDER=mock`.
-- Giao diện LMS light mode (`#00629B`) mới nghiệm thu E2E trên Chromium (Playwright), chưa kiểm tra trên Firefox/Safari; `theme.css` bám `data-testid` của Streamlit (`1.68.0`).
-- Trọng số chấm điểm trong `src/core/scoring.py` giữ nguyên Baseline Gói 4 cho đến khi có dữ liệu lớp học thật; bộ thay đổi Phase 7 hiện ở working tree (chưa commit/push theo nguyên tắc an toàn Git).
-- `[NGOÀI AC]` (từ G6-REPORT trên `docs/pitch/Socra_Pitch_Deck.html` Slide 9): chuyển nhanh Slide 9 → 10 phát sinh 1 `net::ERR_ABORTED` range media và hiển thị `1:56` vs chân trang `01:57` (giữ nguyên `docs/pitch/` không sửa).
+- Các lượt QA Phase 7 và 5 ảnh chụp Phase 7 (`fig_p7_*.png`, có nhãn `Máy chấm: Mock` góc trên phải, đã công bố minh bạch trong Báo cáo, Slide 6 và Q&A Câu 16) chạy trên backend thật (SQLite 16 bảng, PBKDF2/RBAC, SymPy, FSRS-4.5) với `LLM_PROVIDER=mock`; chạy thật với Gemini API chỉ cần tắt cờ `mock`.
+- Giao diện LMS light mode (`#00629B`) nghiệm thu E2E trên Chromium (Playwright), chưa kiểm tra Firefox/Safari; `theme.css` bám `data-testid` của Streamlit (`1.68.0`).
+- Trọng số chấm điểm trong `src/core/scoring.py` giữ nguyên Baseline Gói 4 (báo cáo ML `n=48` mô phỏng chỉ xuất JSON tham khảo) cho đến khi có dữ liệu thí điểm lớp học thật.
+- Lỗi cũ ở Slide Video (`net::ERR_ABORTED` khi chuyển slide nhanh & hiển thị `1:56` vs `01:57`) đã được sửa dứt điểm ở `PITCH-P7` (`preload="none"` + `poster` + làm tròn `01:57` + `seeked`).

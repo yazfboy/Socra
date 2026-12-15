@@ -1,28 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 760" width="1440" height="760" role="img" aria-labelledby="h1-title h1-desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 860" width="1560" height="860" role="img" aria-labelledby="h1-title h1-desc">
   <title id="h1-title">Hình 1. Kiến trúc tổng quan hệ thống Socra (Giải tích 1 và Đại số tuyến tính)</title>
-  <desc id="h1-desc">Sơ đồ luồng xử lý từ Sinh viên nộp LaTeX hoặc ảnh OCR có xác nhận, qua cổng Sanitizer chống Prompt Injection và ẩn danh PII, vào Động cơ vấn đáp 3 tầng phối hợp Trọng tài SymPy deterministic (0% eval/exec) và LLM chấm diễn đạt theo rubric, lưu SQLite 5 bảng, hiệu chỉnh trọng số Logistic Regression ngoại tuyến, đến Dashboard Giảng viên kiểm toán minh chứng và chốt điểm cuối.</desc>
+  <desc id="h1-desc">Kiến trúc 5 vùng khép kín của Socra sau Phase 7: (1) Cổng lớp học và Tiếp nhận bài; (2) Lớp lọc an toàn và ẩn danh; (3) Vấn đáp 3 tầng phối hợp Trọng tài SymPy và LLM; (4) Lưu trữ SQLite 16 bảng, Vòng lặp ôn tập FSRS-4.5 và ML Group CV; (5) Kiểm toán minh chứng và Chốt điểm cuối của Giảng viên.</desc>
 
   <defs>
     <style>
-      .font-sans { font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; }
-      .font-serif { font-family: 'Source Serif 4', 'Cambria', 'Times New Roman', serif; }
-      .font-mono { font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace; }
+      .font-sans { font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, Arial, sans-serif; }
+      .font-serif { font-family: 'Source Serif 4', Cambria, 'Times New Roman', serif; }
+      .font-mono { font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace; }
 
-      .zone-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; fill: #00629B; }
-      .card-title { font-size: 14px; font-weight: 700; fill: #1C1D1F; }
-      .card-title-white { font-size: 14px; font-weight: 700; fill: #FFFFFF; }
-      .card-sub { font-size: 11.5px; font-weight: 700; fill: #004B77; }
-      .body-txt { font-size: 11.2px; fill: #334155; }
-      .body-bold { font-size: 11.2px; font-weight: 700; fill: #1C1D1F; }
-      .mono-tag { font-size: 10px; font-weight: 600; fill: #004B77; }
-      .arrow-lbl { font-size: 10.2px; font-weight: 700; fill: #004B77; }
-      .arrow-lbl-amber { font-size: 10.2px; font-weight: 700; fill: #8A5300; }
-      .arrow-lbl-muted { font-size: 10px; font-weight: 600; fill: #475569; }
-      .pill-txt { font-size: 10.5px; font-weight: 700; }
+      .zone-label { font-size: 13px; font-weight: 800; letter-spacing: 0.03em; text-transform: uppercase; fill: #00629B; }
+      .card-title { font-size: 15px; font-weight: 700; fill: #1C1D1F; }
+      .card-title-white { font-size: 14.5px; font-weight: 700; fill: #FFFFFF; }
+      .body-txt { font-size: 12.8px; fill: #334155; }
+      .body-bold { font-size: 12.8px; font-weight: 700; fill: #1C1D1F; }
+      .pill-txt { font-size: 12.2px; font-weight: 700; }
+      .bus-txt { font-size: 12px; font-weight: 700; }
     </style>
 
     <filter id="shadow-sm" x="-4%" y="-4%" width="108%" height="112%">
-      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.06"/>
     </filter>
 
     <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -40,417 +36,377 @@
   </defs>
 
   <!-- Canvas Background -->
-  <rect x="0" y="0" width="1440" height="760" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="0" y="0" width="1560" height="860" rx="14" fill="#FFFFFF" stroke="#D4DCE3" stroke-width="1.5"/>
 
   <!-- Subtle Dot Grid -->
-  <pattern id="bg-dots" x="0" y="0" width="24" height="24" patternUnits="userSpaceOnUse">
-    <circle cx="2" cy="2" r="0.8" fill="#CBD5E1" opacity="0.45"/>
+  <pattern id="bg-dots" x="0" y="0" width="26" height="26" patternUnits="userSpaceOnUse">
+    <circle cx="2" cy="2" r="0.85" fill="#CBD5E1" opacity="0.4"/>
   </pattern>
-  <rect x="1" y="64" width="1438" height="695" fill="url(#bg-dots)"/>
+  <rect x="1" y="72" width="1558" height="787" fill="url(#bg-dots)"/>
 
   <!-- ==================== TOP HEADER BAR ==================== -->
-  <rect x="0" y="0" width="1440" height="64" rx="14" fill="#F1F9FC"/>
-  <rect x="0" y="50" width="1440" height="14" fill="#F1F9FC"/>
-  <line x1="0" y1="64" x2="1440" y2="64" stroke="#CBDCE8" stroke-width="1.2"/>
+  <rect x="0" y="0" width="1560" height="72" rx="14" fill="#F1F9FC"/>
+  <rect x="0" y="56" width="1560" height="16" fill="#F1F9FC"/>
+  <line x1="0" y1="72" x2="1560" y2="72" stroke="#CBDCE8" stroke-width="1.3"/>
 
   <!-- Socra 3-bar Logo Mark -->
-  <g transform="translate(24, 17)">
-    <rect x="0" y="18" width="7" height="12" rx="1.5" fill="#00629B" opacity="0.55"/>
-    <rect x="10" y="10" width="7" height="20" rx="1.5" fill="#00629B" opacity="0.8"/>
-    <rect x="20" y="2" width="7" height="28" rx="1.5" fill="#00629B"/>
+  <g transform="translate(22, 20)">
+    <rect x="0" y="19" width="7.5" height="13" rx="1.5" fill="#00629B" opacity="0.5"/>
+    <rect x="10.5" y="11" width="7.5" height="21" rx="1.5" fill="#00629B" opacity="0.8"/>
+    <rect x="21" y="2" width="7.5" height="30" rx="1.5" fill="#00629B"/>
   </g>
-  <text x="64" y="30" class="font-serif" font-size="18" font-weight="700" fill="#1C1D1F">HÌNH 1. KIẾN TRÚC TỔNG QUAN HỆ THỐNG SOCRA</text>
-  <text x="64" y="49" class="font-sans" font-size="12" fill="#4B5157">2 môn Toán đại cương: <tspan font-weight="700" fill="#00629B">Giải tích 1</tspan> &amp; <tspan font-weight="700" fill="#00629B">Đại số tuyến tính</tspan> · Vấn đáp 3 tầng · Trọng tài SymPy độc lập (Không dùng AI)</text>
+  <text x="64" y="34" class="font-serif" font-size="20.5" font-weight="700" fill="#1C1D1F">HÌNH 1. KIẾN TRÚC TỔNG QUAN HỆ THỐNG SOCRA</text>
+  <text x="64" y="56" class="font-sans" font-size="13.2" fill="#4B5157">LMS, Đề hỗn hợp, Vấn đáp 3 tầng &amp; Ôn tập FSRS cho <tspan font-weight="700" fill="#00629B">Giải tích 1</tspan> &amp; <tspan font-weight="700" fill="#00629B">Đại số tuyến tính</tspan> (Thuần Python · Không Judge0)</text>
 
   <!-- Right Header Badges -->
-  <g transform="translate(972, 18)">
-    <rect x="0" y="0" width="138" height="28" rx="6" fill="#FFFFFF" stroke="#B8D4E6" stroke-width="1"/>
-    <text x="69" y="18" text-anchor="middle" class="font-sans pill-txt" fill="#004B77">0% eval / exec</text>
+  <g transform="translate(1078, 21)">
+    <rect x="0" y="0" width="142" height="30" rx="6" fill="#FFFFFF" stroke="#B8D4E6" stroke-width="1.1"/>
+    <text x="71" y="20" text-anchor="middle" class="font-sans pill-txt" fill="#004B77">0% eval / exec</text>
 
-    <rect x="148" y="0" width="164" height="28" rx="6" fill="#FFFFFF" stroke="#B8D4E6" stroke-width="1"/>
-    <text x="230" y="18" text-anchor="middle" class="font-sans pill-txt" fill="#004B77">gemini-3.5-flash-lite</text>
+    <rect x="152" y="0" width="166" height="30" rx="6" fill="#FFFFFF" stroke="#B8D4E6" stroke-width="1.1"/>
+    <text x="235" y="20" text-anchor="middle" class="font-sans pill-txt" fill="#004B77">gemini-3.5-flash-lite</text>
 
-    <rect x="322" y="0" width="122" height="28" rx="6" fill="#EAF5EF" stroke="#A7D7C5" stroke-width="1"/>
-    <text x="383" y="18" text-anchor="middle" class="font-sans pill-txt" fill="#0E6447">SQLite 5 bảng</text>
+    <rect x="328" y="0" width="134" height="30" rx="6" fill="#EAF5EF" stroke="#A7D7C5" stroke-width="1.1"/>
+    <text x="395" y="20" text-anchor="middle" class="font-sans pill-txt" fill="#0E6447">SQLite 16 bảng</text>
   </g>
 
   <!-- ==================== TEACHER SETUP FEEDBACK TRACK ==================== -->
-  <path d="M 1318 128 L 1318 93 L 148 93 L 148 124" fill="none" stroke="#12805A" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arr-green)"/>
-  <path d="M 696 93 L 696 124" fill="none" stroke="#12805A" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arr-green)"/>
-  <rect x="410" y="80" width="584" height="26" rx="13" fill="#EAF5EF" stroke="#9AD2BC" stroke-width="1.1"/>
-  <text x="702" y="97" text-anchor="middle" class="font-sans" font-size="11" font-weight="700" fill="#0E6447">Thiết lập trước buổi thi: Ghi danh lớp (SV) &amp; Đánh dấu đề bắt buộc / Ghim biến thể Tầng 2–3</text>
+  <path d="M 1435 128 L 1435 98 L 170 98 L 170 124" fill="none" stroke="#12805A" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arr-green)"/>
+  <path d="M 796 98 L 796 124" fill="none" stroke="#12805A" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arr-green)"/>
+  <rect x="356" y="84" width="848" height="28" rx="14" fill="#EAF5EF" stroke="#9AD2BC" stroke-width="1.2"/>
+  <text x="780" y="103" text-anchor="middle" class="font-sans" font-size="12.6" font-weight="700" fill="#0E6447">Thiết lập của Giảng viên: Tạo lớp &amp; Ghi danh · Soạn đề riêng theo lớp · Ghim câu bắt buộc &amp; biến thể Tầng 2–3</text>
 
-  <!-- ==================== ZONE 1: TIẾP NHẬN BÀI NỘP & OCR ==================== -->
-  <g transform="translate(22, 130)">
-    <rect x="0" y="0" width="256" height="534" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-    <text x="14" y="22" class="font-sans zone-label">1. Tiếp nhận &amp; Xác nhận</text>
+  <!-- ==================== ZONE 1: CỔNG LỚP HỌC & TIẾP NHẬN BÀI ==================== -->
+  <g transform="translate(18, 128)">
+    <rect x="0" y="0" width="304" height="652" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="14" y="24" class="font-sans zone-label">1. Cổng lớp học &amp; Tiếp nhận</text>
 
-    <!-- Card 1A: Student Submission -->
-    <g transform="translate(12, 34)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="232" height="114" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.5"/>
-      <rect x="0" y="0" width="232" height="30" rx="8" fill="#00629B"/>
-      <rect x="0" y="20" width="232" height="10" fill="#00629B"/>
-      <text x="12" y="20" class="font-sans card-title-white">Sinh viên nộp bài</text>
-      <text x="12" y="49" class="font-sans body-bold">Chọn môn &amp; 1 trong 16 đề chuẩn</text>
-      <text x="12" y="67" class="font-sans body-txt">• Giải tích 1 (CALC_01–08)</text>
-      <text x="12" y="83" class="font-sans body-txt">• Đại số tuyến tính (ALG_01–08)</text>
-      <text x="12" y="102" class="font-sans" font-size="10.8" font-weight="700" fill="#00629B">2 chế độ: Gõ LaTeX hoặc Tải ảnh</text>
+    <!-- Card 1A -->
+    <g transform="translate(12, 36)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="280" height="142" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.6"/>
+      <rect x="0" y="0" width="280" height="34" rx="8" fill="#00629B"/>
+      <rect x="0" y="22" width="280" height="12" fill="#00629B"/>
+      <text x="14" y="22" class="font-sans card-title-white">Đăng nhập PBKDF2 &amp; Lớp học</text>
+      <text x="14" y="58" class="font-sans body-txt">• Băm PBKDF2 200.000 vòng + salt</text>
+      <text x="14" y="82" class="font-sans body-txt">• Token SHA-256 hết hạn sau 24h</text>
+      <text x="14" y="106" class="font-sans body-txt">• Phân quyền SV / GV cô lập lớp</text>
+      <text x="14" y="130" class="font-sans body-bold" fill="#004B77">• Kho chung vs Kho riêng từng lớp</text>
     </g>
 
-    <!-- Clean non-crossing arrows from 1A: Left channel -> Branch B (OCR), Right -> Branch A (LaTeX) -->
-    <!-- Branch B (Ảnh) goes straight down the left channel x=26 -->
-    <line x1="26" y1="148" x2="26" y2="260" stroke="#00629B" stroke-width="1.7" marker-end="url(#arr-blue)"/>
-    <rect x="10" y="190" width="32" height="18" rx="4" fill="#E8F4FA" stroke="#B8D4E6" stroke-width="0.9"/>
-    <text x="26" y="202.5" text-anchor="middle" class="font-sans" font-size="9.5" font-weight="700" fill="#004B77">Ảnh</text>
+    <!-- Arrow 1A -> 1B -->
+    <line x1="152" y1="178" x2="152" y2="200" stroke="#00629B" stroke-width="2" marker-end="url(#arr-blue)"/>
 
-    <!-- Branch A (Gõ máy) arrow -->
-    <line x1="144" y1="148" x2="144" y2="171" stroke="#00629B" stroke-width="1.7" marker-end="url(#arr-blue)"/>
-    <text x="152" y="164" class="font-sans arrow-lbl">Gõ máy</text>
-
-    <!-- Branch A: Direct LaTeX (offset right so left Ảnh channel stays 100% clear) -->
-    <g transform="translate(50, 174)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="194" height="66" rx="8" fill="#F1F9FC" stroke="#99C2DB" stroke-width="1.2"/>
-      <text x="10" y="20" class="font-sans card-sub">Nhánh A: Gõ LaTeX trực tiếp</text>
-      <text x="10" y="38" class="font-sans body-txt">Xem trước công thức tức thì</text>
-      <text x="10" y="54" class="font-sans body-txt">+ mô tả bước → vào Sanitizer</text>
+    <!-- Card 1B -->
+    <g transform="translate(12, 204)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="280" height="176" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.5"/>
+      <rect x="0" y="0" width="5" height="176" rx="2" fill="#00629B"/>
+      <text x="16" y="24" class="font-sans card-title">Đề đa định dạng &amp; Chọn lọc</text>
+      <text x="16" y="50" class="font-sans body-txt">• 24 câu MCQ/Đúng-Sai + 16 Tự luận</text>
+      <text x="16" y="74" class="font-sans body-txt">• Ẩn sạch đáp án &amp; rubric khi đang thi</text>
+      <text x="16" y="98" class="font-sans body-bold" fill="#004B77">• Chọn ≤ 2 câu vấn đáp (3 tiêu chí):</text>
+      <text x="16" y="120" class="font-sans body-txt">  GV bắt buộc · Chủ đề yếu · Tự luận sai</text>
+      <rect x="16" y="136" width="248" height="28" rx="6" fill="#E8F4FA" stroke="#B8D4E6"/>
+      <text x="140" y="155" text-anchor="middle" class="font-sans pill-txt" fill="#004B77">Giữ trọn phiên vấn đáp ≤ 10 phút</text>
     </g>
 
-    <!-- Card 1B: Vision OCR -->
-    <g transform="translate(12, 264)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="232" height="126" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.3"/>
-      <rect x="0" y="0" width="4" height="126" rx="2" fill="#00629B"/>
-      <text x="14" y="21" class="font-sans card-title">Nhánh B: Vision OCR</text>
-      <text x="14" y="37" class="font-mono mono-tag">src/ocr/ · gemini-3.5-flash-lite</text>
-      <text x="14" y="56" class="font-sans body-txt">• OpenCV: xoay EXIF/deskew, CLAHE</text>
-      <text x="14" y="72" class="font-sans body-txt">• Lọc ảnh mờ (BLURRY_IMAGE)</text>
-      <text x="14" y="88" class="font-sans body-txt">• Tách bước giải + chuyển LaTeX</text>
-      <text x="14" y="104" class="font-sans body-txt">• Kiểm tra parse SymPy trước khi thi</text>
-      <text x="14" y="119" class="font-sans" font-size="10.2" font-weight="700" fill="#12805A">OCR 95% (n=100 ảnh viết tay) · 45s SLA</text>
-    </g>
+    <!-- Arrow 1B -> 1C -->
+    <line x1="152" y1="380" x2="152" y2="402" stroke="#00629B" stroke-width="2" marker-end="url(#arr-blue)"/>
 
-    <!-- Arrow OCR -> Student Confirm -->
-    <line x1="128" y1="390" x2="128" y2="414" stroke="#00629B" stroke-width="1.7" marker-end="url(#arr-blue)"/>
-
-    <!-- Card 1C: Student Confirmation Screen -->
-    <g transform="translate(12, 418)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="232" height="102" rx="8" fill="#FFF4DC" stroke="#D99B26" stroke-width="1.4"/>
-      <text x="12" y="21" class="font-sans card-title" fill="#7A4D00">Màn hình SV xác nhận OCR</text>
-      <text x="12" y="40" class="font-sans body-txt">• Xem độ tin cậy từng bước (vd. 98%)</text>
-      <text x="12" y="56" class="font-sans body-txt">• Tự chỉnh sửa LaTeX nếu đọc nhầm</text>
-      <text x="12" y="72" class="font-sans body-txt">• Lỗi parse SymPy → bỏ qua, không đoán</text>
-      <text x="12" y="91" class="font-sans" font-size="10.6" font-weight="700" fill="#8A5300">Bấm Xác nhận → chạy đồng hồ 10 phút</text>
+    <!-- Card 1C -->
+    <g transform="translate(12, 406)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="280" height="232" rx="8" fill="#FFFFFF" stroke="#004B77" stroke-width="1.5"/>
+      <rect x="0" y="0" width="5" height="232" rx="2" fill="#004B77"/>
+      <text x="16" y="24" class="font-sans card-title">Nộp LaTeX / OCR &amp; Xác nhận</text>
+      <text x="16" y="50" class="font-sans body-txt">• Gõ LaTeX xem trước hoặc tải ảnh</text>
+      <text x="16" y="74" class="font-sans body-txt">• OpenCV xoay ảnh, lọc ảnh mờ</text>
+      <text x="16" y="98" class="font-sans body-bold" fill="#0E6447">• Vision OCR đạt 95% (n=100 thật)</text>
+      <text x="16" y="122" class="font-sans body-txt">• Độ trễ API 2.2–6.0s · kiểm SymPy</text>
+      <rect x="16" y="140" width="248" height="78" rx="7" fill="#FFF4DC" stroke="#D99B26" stroke-width="1.3"/>
+      <text x="28" y="162" class="font-sans body-bold" fill="#7A4D00">Màn hình SV tự xác nhận OCR</text>
+      <text x="28" y="184" class="font-sans body-txt">Sửa LaTeX trước khi bấm Bắt đầu</text>
+      <text x="28" y="206" class="font-sans body-bold" fill="#8A5300">→ Chạy đồng hồ 600s phía Server</text>
     </g>
   </g>
 
-  <!-- ==================== ZONE 2: SANITIZER SECURITY GATE ==================== -->
-  <g transform="translate(304, 130)">
-    <rect x="0" y="0" width="150" height="534" rx="12" fill="#FCECEA" stroke="#E0A5A5" stroke-width="1.4"/>
-    <text x="75" y="22" text-anchor="middle" class="font-sans" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#8E1717">2. CỔNG AN TOÀN</text>
+  <!-- ==================== ZONE 2: LỚP LỌC AN TOÀN & ẨN DANH ==================== -->
+  <g transform="translate(342, 128)">
+    <rect x="0" y="0" width="206" height="652" rx="12" fill="#FCECEA" stroke="#E0A5A5" stroke-width="1.5"/>
+    <text x="103" y="24" text-anchor="middle" class="font-sans zone-label" fill="#8E1717">2. An toàn &amp; Ẩn danh</text>
 
-    <!-- Shield icon -->
-    <g transform="translate(57, 38)">
-      <path d="M18 2 L32 7 V18 C32 27 25.5 33.5 18 36 C10.5 33.5 4 27 4 18 V7 L18 2 Z" fill="#FFFFFF" stroke="#A61C1C" stroke-width="2"/>
-      <path d="M12.5 19 L16.2 22.8 L24 14.5" fill="none" stroke="#A61C1C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Shield Icon -->
+    <g transform="translate(85, 38)">
+      <path d="M18 2 L32 7 V18 C32 27 25.5 33.5 18 36 C10.5 33.5 4 27 4 18 V7 L18 2 Z" fill="#FFFFFF" stroke="#A61C1C" stroke-width="2.2"/>
+      <path d="M12.5 19 L16.2 22.8 L24 14.5" fill="none" stroke="#A61C1C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="103" y="96" text-anchor="middle" class="font-sans card-title" fill="#8E1717">Cổng Sanitizer</text>
+
+    <!-- Box 2A -->
+    <g transform="translate(12, 114)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="182" height="160" rx="8" fill="#FFFFFF" stroke="#E5B4B4" stroke-width="1.2"/>
+      <text x="12" y="24" class="font-sans body-bold" fill="#8E1717">Chống chèn lệnh (PI)</text>
+      <text x="12" y="50" class="font-sans body-txt">• 5 nhóm quy tắc</text>
+      <text x="12" y="72" class="font-sans body-txt">  tiếng Anh &amp; Việt</text>
+      <text x="12" y="96" class="font-sans body-txt">• Lọc % và \text{}</text>
+      <rect x="10" y="114" width="162" height="32" rx="6" fill="#FCECEA" stroke="#E5B4B4"/>
+      <text x="91" y="135" text-anchor="middle" class="font-sans pill-txt" fill="#A61C1C">Chặn 4/4 mẫu tấn công</text>
     </g>
 
-    <text x="75" y="94" text-anchor="middle" class="font-sans card-title" fill="#8E1717">Sanitizer</text>
-    <text x="75" y="110" text-anchor="middle" class="font-mono" font-size="9.8" font-weight="600" fill="#8E1717">src/core/sanitizer.py</text>
-
-    <!-- Sub-box 2A: Prompt Injection -->
-    <g transform="translate(9, 126)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="132" height="122" rx="8" fill="#FFFFFF" stroke="#E5B4B4" stroke-width="1"/>
-      <text x="10" y="20" class="font-sans body-bold" fill="#8E1717">Chống chèn lệnh</text>
-      <text x="10" y="38" class="font-sans body-txt">• 5 nhóm quy tắc</text>
-      <text x="10" y="54" class="font-sans body-txt">  Anh / Việt</text>
-      <text x="10" y="70" class="font-sans body-txt">• Chặn EDGE_36–39</text>
-      <text x="10" y="86" class="font-sans body-txt">• Lọc comment %</text>
-      <text x="10" y="101" class="font-sans body-txt">  &amp; khối \text{}</text>
-      <text x="10" y="116" class="font-sans" font-size="10" font-weight="700" fill="#A61C1C">Pass 4/4 ca tấn công</text>
+    <!-- Box 2B -->
+    <g transform="translate(12, 294)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="182" height="158" rx="8" fill="#FFFFFF" stroke="#E5B4B4" stroke-width="1.2"/>
+      <text x="12" y="24" class="font-sans body-bold" fill="#8E1717">Ẩn danh 5 loại PII</text>
+      <text x="12" y="50" class="font-sans body-txt">• Email, SĐT, MSSV</text>
+      <text x="12" y="74" class="font-sans body-txt">• CCCD 12 số, Họ tên</text>
+      <rect x="10" y="96" width="162" height="48" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
+      <text x="91" y="116" text-anchor="middle" class="font-sans pill-txt" fill="#334155">0 gửi PII &amp; mật khẩu</text>
+      <text x="91" y="135" text-anchor="middle" class="font-sans pill-txt" fill="#334155">lên Gemini API ngoài</text>
     </g>
 
-    <!-- Sub-box 2B: PII Redaction -->
-    <g transform="translate(9, 264)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="132" height="114" rx="8" fill="#FFFFFF" stroke="#E5B4B4" stroke-width="1"/>
-      <text x="10" y="20" class="font-sans body-bold" fill="#8E1717">Ẩn danh PII</text>
-      <text x="10" y="38" class="font-sans body-txt">• Email, SĐT VN</text>
-      <text x="10" y="54" class="font-sans body-txt">• MSSV, CCCD 12 số</text>
-      <text x="10" y="70" class="font-sans body-txt">• Họ tên có nhãn</text>
-      <text x="10" y="89" class="font-sans" font-size="10.2" font-weight="700" fill="#334155">Không gửi PII gốc</text>
-      <text x="10" y="104" class="font-sans" font-size="10.2" font-weight="700" fill="#334155">lên API AI bên ngoài</text>
-    </g>
-
-    <!-- Sub-box 2C: Data Framing -->
-    <g transform="translate(9, 394)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="132" height="126" rx="8" fill="#FFFFFF" stroke="#E5B4B4" stroke-width="1"/>
-      <text x="10" y="20" class="font-sans body-bold" fill="#8E1717">Rào dữ liệu</text>
-      <text x="10" y="39" class="font-mono" font-size="10" font-weight="700" fill="#004B77">&lt;student_input&gt;</text>
-      <text x="10" y="57" class="font-sans body-txt">Cô lập nội dung bài</text>
-      <text x="10" y="73" class="font-sans body-txt">làm như dữ liệu thụ</text>
-      <text x="10" y="89" class="font-sans body-txt">động, vô hiệu hóa</text>
-      <text x="10" y="105" class="font-sans body-txt">thẻ đóng giả mạo</text>
+    <!-- Box 2C -->
+    <g transform="translate(12, 472)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="182" height="166" rx="8" fill="#FFFFFF" stroke="#E5B4B4" stroke-width="1.2"/>
+      <text x="12" y="24" class="font-sans body-bold" fill="#8E1717">Rào dữ liệu &amp; RBAC</text>
+      <text x="12" y="50" class="font-mono" font-size="12.5" font-weight="700" fill="#004B77">&lt;student_input&gt;</text>
+      <text x="12" y="76" class="font-sans body-txt">• Cô lập bài làm thành</text>
+      <text x="12" y="98" class="font-sans body-txt">  dữ liệu thụ động</text>
+      <text x="12" y="122" class="font-sans body-txt">• Chặn gửi trùng lượt</text>
+      <text x="12" y="146" class="font-sans body-bold" fill="#8E1717">• Chặn giả mạo vai trò</text>
     </g>
   </g>
 
-  <!-- Clean Arrows Zone 1 -> Zone 2 (ZERO crossings) -->
-  <line x1="266" y1="337" x2="300" y2="337" stroke="#00629B" stroke-width="2" marker-end="url(#arr-blue)"/>
-  <path d="M 266 599 L 288 599 L 288 372 L 300 372" fill="none" stroke="#00629B" stroke-width="2" marker-end="url(#arr-blue)"/>
+  <!-- Arrows Zone 1 -> Zone 2 -->
+  <line x1="322" y1="416" x2="340" y2="416" stroke="#00629B" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+  <line x1="322" y1="646" x2="340" y2="646" stroke="#BA7800" stroke-width="2.2" marker-end="url(#arr-amber)"/>
 
-  <!-- ==================== ZONE 3: ĐỘNG CƠ VẤN ĐÁP 3 TẦNG + 2 BỘ CHẤM ==================== -->
-  <g transform="translate(480, 130)">
-    <rect x="0" y="0" width="460" height="534" rx="12" fill="#F1F9FC" stroke="#7EB3D5" stroke-width="1.5"/>
-    <text x="14" y="22" class="font-sans zone-label">3. Động cơ vấn đáp 3 tầng &amp; Chấm phối hợp</text>
-    <text x="446" y="22" text-anchor="end" class="font-mono mono-tag">src/core/engine.py</text>
+  <!-- ==================== ZONE 3: VẤN ĐÁP 3 TẦNG: SYMPY + LLM ==================== -->
+  <g transform="translate(568, 128)">
+    <rect x="0" y="0" width="456" height="652" rx="12" fill="#F1F9FC" stroke="#7EB3D5" stroke-width="1.6"/>
+    <text x="14" y="24" class="font-sans zone-label">3. Vấn đáp 3 tầng: SymPy + LLM</text>
 
-    <!-- Problem Bank & Server Timer Strip -->
-    <g transform="translate(12, 34)">
-      <rect x="0" y="0" width="436" height="46" rx="7" fill="#FFFFFF" stroke="#B8D4E6" stroke-width="1.1"/>
-      <text x="12" y="19" class="font-sans body-bold" fill="#004B77">Ngân hàng đề &amp; Bộ sinh biến thể</text>
-      <text x="12" y="36" class="font-sans" font-size="10.8" fill="#334155">16 đề · 45 biến thể T2/T3 · 39 ca biên · Đề ghim GV</text>
-      <rect x="330" y="9" width="96" height="28" rx="6" fill="#00629B"/>
-      <text x="378" y="27" text-anchor="middle" class="font-sans" font-size="10.8" font-weight="700" fill="#FFFFFF">Khóa SLA 600s</text>
+    <!-- 3 Tiers Row -->
+    <g transform="translate(12, 36)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="136" height="178" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.5"/>
+      <rect x="0" y="0" width="136" height="32" rx="8" fill="#00629B"/>
+      <rect x="0" y="20" width="136" height="12" fill="#00629B"/>
+      <text x="68" y="21" text-anchor="middle" class="font-sans" font-size="13.2" font-weight="700" fill="#FFFFFF">TẦNG 1 · Gốc</text>
+      <text x="10" y="54" class="font-sans body-bold">Hỏi bài vừa nộp</text>
+      <text x="10" y="78" class="font-sans body-txt">• Bước giải chính</text>
+      <text x="10" y="102" class="font-sans body-txt">• Điều kiện định</text>
+      <text x="10" y="122" class="font-sans body-txt">  lý áp dụng</text>
+      <rect x="6" y="138" width="124" height="30" rx="5" fill="#F1F9FC" stroke="#B8D4E6"/>
+      <text x="68" y="158" text-anchor="middle" class="font-sans" font-size="12.2" font-weight="700" fill="#004B77">Rubric 0–2 (LLM)</text>
     </g>
 
-    <!-- 3 Tiers Horizontal Flow -->
-    <!-- Tier 1 -->
-    <g transform="translate(12, 94)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="132" height="166" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.4"/>
-      <rect x="0" y="0" width="132" height="28" rx="8" fill="#00629B"/>
-      <rect x="0" y="18" width="132" height="10" fill="#00629B"/>
-      <text x="66" y="19" text-anchor="middle" class="font-sans" font-size="11.8" font-weight="700" fill="#FFFFFF">TẦNG 1 · Bài gốc</text>
-      <text x="10" y="47" class="font-sans body-bold">Hỏi vào bài nộp</text>
-      <text x="10" y="64" class="font-sans body-txt">• Giải thích bước làm</text>
-      <text x="10" y="80" class="font-sans body-txt">• Nêu điều kiện áp</text>
-      <text x="10" y="95" class="font-sans body-txt">  dụng (L'Hôpital,</text>
-      <text x="10" y="110" class="font-sans body-txt">  det(A) ≠ 0...)</text>
-      <rect x="10" y="124" width="112" height="30" rx="5" fill="#F1F9FC" stroke="#B8D4E6"/>
-      <text x="66" y="137" text-anchor="middle" class="font-sans" font-size="10" font-weight="700" fill="#004B77">Rubric thang 0–2</text>
-      <text x="66" y="149" text-anchor="middle" class="font-sans" font-size="9.4" fill="#475569">Chấm bởi LLM</text>
+    <line x1="148" y1="125" x2="159" y2="125" stroke="#00629B" stroke-width="2" marker-end="url(#arr-blue)"/>
+
+    <g transform="translate(160, 36)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="136" height="178" rx="8" fill="#FFFFFF" stroke="#004B77" stroke-width="1.5"/>
+      <rect x="0" y="0" width="136" height="32" rx="8" fill="#004B77"/>
+      <rect x="0" y="20" width="136" height="12" fill="#004B77"/>
+      <text x="68" y="21" text-anchor="middle" class="font-sans" font-size="13.2" font-weight="700" fill="#FFFFFF">TẦNG 2 · Biến thể</text>
+      <text x="10" y="54" class="font-sans body-bold">Đổi giả thiết</text>
+      <text x="10" y="78" class="font-sans body-txt">• 45 mẫu biến thể</text>
+      <text x="10" y="102" class="font-sans body-txt">• Bẫy mất 0/0 &amp;</text>
+      <text x="10" y="122" class="font-sans body-txt">  bẫy EDGE_28</text>
+      <rect x="6" y="138" width="124" height="30" rx="5" fill="#FFF4DC" stroke="#D99B26"/>
+      <text x="68" y="158" text-anchor="middle" class="font-sans" font-size="12.2" font-weight="700" fill="#7A4D00">Khớp → Dừng</text>
     </g>
 
-    <!-- Arrow T1 -> T2 -->
-    <line x1="144" y1="177" x2="161" y2="177" stroke="#00629B" stroke-width="2" marker-end="url(#arr-blue)"/>
+    <line x1="296" y1="125" x2="307" y2="125" stroke="#BA7800" stroke-width="2" stroke-dasharray="4,2" marker-end="url(#arr-amber)"/>
 
-    <!-- Tier 2 -->
-    <g transform="translate(164, 94)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="132" height="166" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.4"/>
-      <rect x="0" y="0" width="132" height="28" rx="8" fill="#004B77"/>
-      <rect x="0" y="18" width="132" height="10" fill="#004B77"/>
-      <text x="66" y="19" text-anchor="middle" class="font-sans" font-size="11.8" font-weight="700" fill="#FFFFFF">TẦNG 2 · Biến thể</text>
-      <text x="10" y="47" class="font-sans body-bold">Đổi giả thiết / biên</text>
-      <text x="10" y="64" class="font-sans body-txt">• Sinh từ variant_gen</text>
-      <text x="10" y="80" class="font-sans body-txt">  hoặc mẫu GV ghim</text>
-      <text x="10" y="96" class="font-sans body-txt">• Bẫy mất dạng 0/0</text>
-      <text x="10" y="112" class="font-sans body-txt">• Bẫy EDGE_28</text>
-      <rect x="10" y="124" width="112" height="30" rx="5" fill="#FFF4DC" stroke="#D99B26"/>
-      <text x="66" y="137" text-anchor="middle" class="font-sans" font-size="10" font-weight="700" fill="#7A4D00">SymPy + Lập luận</text>
-      <text x="66" y="149" text-anchor="middle" class="font-sans" font-size="9.4" fill="#7A4D00">Khớp 2 tầng → Dừng</text>
+    <g transform="translate(308, 36)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="136" height="178" rx="8" fill="#FFFDF5" stroke="#BA7800" stroke-width="1.6" stroke-dasharray="5,3"/>
+      <rect x="0" y="0" width="136" height="32" rx="8" fill="#BA7800"/>
+      <rect x="0" y="20" width="136" height="12" fill="#BA7800"/>
+      <text x="68" y="21" text-anchor="middle" class="font-sans" font-size="13.2" font-weight="700" fill="#FFFFFF">TẦNG 3 · Mở thêm</text>
+      <text x="10" y="54" class="font-sans body-bold" fill="#7A4D00">Chỉ bật khi cần:</text>
+      <text x="10" y="78" class="font-sans body-txt">• Mâu thuẫn T1–2</text>
+      <text x="10" y="102" class="font-sans body-txt">• Vùng Chưa chắc</text>
+      <text x="10" y="122" class="font-sans body-txt">• Dính EDGE_28</text>
+      <rect x="6" y="138" width="124" height="30" rx="5" fill="#FCECEA" stroke="#E0A5A5"/>
+      <text x="68" y="158" text-anchor="middle" class="font-sans" font-size="12.2" font-weight="700" fill="#8E1717">Giảm nghi oan</text>
     </g>
 
-    <!-- Arrow T2 -> T3 (Conditional dashed) -->
-    <line x1="296" y1="177" x2="313" y2="177" stroke="#BA7800" stroke-width="2" stroke-dasharray="4,2" marker-end="url(#arr-amber)"/>
+    <!-- Orthogonal Bus Routing -->
+    <path d="M 210 214 L 210 236 L 118 236 L 118 272" fill="none" stroke="#B4690E" stroke-width="2" marker-end="url(#arr-amber)"/>
+    <path d="M 358 214 L 358 236 L 210 236" fill="none" stroke="#B4690E" stroke-width="1.7" stroke-dasharray="4,2"/>
+    <path d="M 96 214 L 96 254 L 338 254 L 338 272" fill="none" stroke="#00629B" stroke-width="2" marker-end="url(#arr-blue)"/>
+    <path d="M 248 214 L 248 254" fill="none" stroke="#00629B" stroke-width="1.8"/>
 
-    <!-- Tier 3 -->
-    <g transform="translate(316, 94)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="132" height="166" rx="8" fill="#FFFDF5" stroke="#BA7800" stroke-width="1.6" stroke-dasharray="5,3"/>
-      <rect x="0" y="0" width="132" height="28" rx="8" fill="#BA7800"/>
-      <rect x="0" y="18" width="132" height="10" fill="#BA7800"/>
-      <text x="66" y="19" text-anchor="middle" class="font-sans" font-size="11.8" font-weight="700" fill="#FFFFFF">TẦNG 3 · Điều kiện</text>
-      <text x="10" y="47" class="font-sans body-bold" fill="#7A4D00">Chỉ bật khi cần:</text>
-      <text x="10" y="64" class="font-sans body-txt">• Mâu thuẫn T1 – T2</text>
-      <text x="10" y="80" class="font-sans body-txt">• Đúng đáp số, sai</text>
-      <text x="10" y="95" class="font-sans body-txt">  lập luận (EDGE_28)</text>
-      <text x="10" y="111" class="font-sans body-txt">• Vùng "Chưa chắc"</text>
-      <rect x="10" y="124" width="112" height="30" rx="5" fill="#FCECEA" stroke="#E0A5A5"/>
-      <text x="66" y="137" text-anchor="middle" class="font-sans" font-size="10" font-weight="700" fill="#8E1717">Câu đào sâu xác minh</text>
-      <text x="66" y="149" text-anchor="middle" class="font-sans" font-size="9.4" fill="#8E1717">Giảm tối đa nghi oan</text>
+    <rect x="26" y="224" width="184" height="24" rx="12" fill="#FFF4DC" stroke="#E6B85C"/>
+    <text x="118" y="240" text-anchor="middle" class="font-sans bus-txt" fill="#7A4D00">Chấm đáp số (SymPy)</text>
+
+    <rect x="242" y="242" width="194" height="24" rx="12" fill="#FFFFFF" stroke="#99C2DB"/>
+    <text x="339" y="258" text-anchor="middle" class="font-sans bus-txt" fill="#004B77">Chấm lập luận (LLM)</text>
+
+    <!-- Evaluator A: SymPy -->
+    <g transform="translate(12, 276)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="212" height="226" rx="10" fill="#FFFBF0" stroke="#BA7800" stroke-width="2"/>
+      <rect x="0" y="0" width="212" height="34" rx="10" fill="#BA7800"/>
+      <rect x="0" y="22" width="212" height="12" fill="#BA7800"/>
+      <text x="106" y="23" text-anchor="middle" class="font-sans card-title-white">Trọng tài SymPy (Non-AI)</text>
+      <text x="12" y="58" class="font-sans body-bold">• 0% eval/exec · &lt; 1.5 giây</text>
+      <text x="12" y="84" class="font-sans body-txt">• Đủ 10 kiểu kiểm tra toán</text>
+      <text x="12" y="108" class="font-sans body-txt">• Tự suy diễn đề riêng lớp</text>
+      <text x="12" y="132" class="font-sans body-txt">• Biến thể hợp lệ &gt; 92%</text>
+      <text x="12" y="156" class="font-sans body-bold" fill="#8A5300">• Chặn 100% ca cố tình sai</text>
+      <rect x="12" y="180" width="188" height="32" rx="6" fill="#FFF0CC" stroke="#E0B25B"/>
+      <text x="106" y="201" text-anchor="middle" class="font-sans pill-txt" fill="#7A4D00">Độc lập hoàn toàn với AI</text>
     </g>
 
-    <!-- Clean Orthogonal Bus Routing: Tiers <-> SymPy & LLM -->
-    <!-- Amber Bus (Math Verification: T2 & T3 & initial submission -> SymPy) -->
-    <path d="M 210 260 L 210 278 L 118 278 L 118 318" fill="none" stroke="#B4690E" stroke-width="1.9" marker-end="url(#arr-amber)"/>
-    <path d="M 358 260 L 358 278 L 210 278" fill="none" stroke="#B4690E" stroke-width="1.6" stroke-dasharray="4,2"/>
-    <path d="M 62 260 L 62 278 L 118 278" fill="none" stroke="#B4690E" stroke-width="1.5"/>
-
-    <!-- Blue Bus (Rubric & Reasoning: T1, T2, T3 -> LLM) -->
-    <path d="M 96 260 L 96 294 L 342 294 L 342 318" fill="none" stroke="#00629B" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-    <path d="M 250 260 L 250 294" fill="none" stroke="#00629B" stroke-width="1.8"/>
-    <path d="M 404 260 L 404 294 L 342 294" fill="none" stroke="#00629B" stroke-width="1.5" stroke-dasharray="4,2"/>
-
-    <!-- Bus Pills -->
-    <rect x="34" y="268" width="150" height="20" rx="10" fill="#FFF4DC" stroke="#E6B85C"/>
-    <text x="109" y="281.5" text-anchor="middle" class="font-sans arrow-lbl-amber">Chấm toán tuyệt đối (SymPy)</text>
-
-    <rect x="256" y="284" width="166" height="20" rx="10" fill="#FFFFFF" stroke="#99C2DB"/>
-    <text x="339" y="297.5" text-anchor="middle" class="font-sans arrow-lbl">Chấm diễn đạt &amp; logic (LLM)</text>
-
-    <!-- Evaluator A: SymPy Arbiter (Non-AI) -->
-    <g transform="translate(12, 322)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="212" height="196" rx="10" fill="#FFFBF0" stroke="#BA7800" stroke-width="2"/>
-      <rect x="0" y="0" width="212" height="32" rx="10" fill="#BA7800"/>
-      <rect x="0" y="22" width="212" height="10" fill="#BA7800"/>
-      <text x="106" y="21" text-anchor="middle" class="font-sans" font-size="12.2" font-weight="700" fill="#FFFFFF">Trọng tài SymPy (Non-AI)</text>
-      <text x="12" y="49" class="font-mono" font-size="9.8" font-weight="700" fill="#8A5300">src/sympy_judge/ · Deterministic</text>
-      <text x="12" y="68" class="font-sans body-bold">• 0% eval / exec · Timeout &lt; 1.5s</text>
-      <text x="12" y="86" class="font-sans body-txt">• 10 check_type (giới hạn, đạo</text>
-      <text x="12" y="101" class="font-sans body-txt">  hàm, tích phân, ma trận, hạng,</text>
-      <text x="12" y="116" class="font-sans body-txt">  điều kiện m, cơ sở nghiệm...)</text>
-      <text x="12" y="134" class="font-sans body-txt">• Lọc biến thể hợp lệ (&gt; 92%)</text>
-      <text x="12" y="150" class="font-sans body-txt">• Chặn 100% ca cố tình sai</text>
-      <rect x="12" y="162" width="188" height="24" rx="5" fill="#FFF0CC" stroke="#E0B25B"/>
-      <text x="106" y="178" text-anchor="middle" class="font-sans" font-size="10.2" font-weight="700" fill="#7A4D00">Độc lập hoàn toàn với AI</text>
+    <!-- Evaluator B: LLM Rubric -->
+    <g transform="translate(232, 276)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="212" height="226" rx="10" fill="#FFFFFF" stroke="#00629B" stroke-width="1.6"/>
+      <rect x="0" y="0" width="212" height="34" rx="10" fill="#00629B"/>
+      <rect x="0" y="22" width="212" height="12" fill="#00629B"/>
+      <text x="106" y="23" text-anchor="middle" class="font-sans card-title-white">LLM Chấm Rubric</text>
+      <text x="12" y="58" class="font-sans body-bold" fill="#004B77">• gemini-3.5-flash-lite</text>
+      <text x="12" y="84" class="font-sans body-txt">• Chấm giải thích Tầng 1</text>
+      <text x="12" y="108" class="font-sans body-txt">• Soát tính hợp lệ lập luận</text>
+      <text x="12" y="132" class="font-sans body-bold" fill="#A61C1C">• Bắt ngụy biện EDGE_28</text>
+      <text x="12" y="156" class="font-sans body-txt">• Gợi ý "Cần ôn lại" cho SV</text>
+      <rect x="12" y="180" width="188" height="32" rx="6" fill="#E8F4FA" stroke="#99C2DB"/>
+      <text x="106" y="201" text-anchor="middle" class="font-sans pill-txt" fill="#004B77">Pool Key xoay vòng 429/503</text>
     </g>
 
-    <!-- Evaluator B: LLM Rubric Grader -->
-    <g transform="translate(236, 322)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="212" height="196" rx="10" fill="#FFFFFF" stroke="#00629B" stroke-width="1.6"/>
-      <rect x="0" y="0" width="212" height="32" rx="10" fill="#00629B"/>
-      <rect x="0" y="22" width="212" height="10" fill="#00629B"/>
-      <text x="106" y="21" text-anchor="middle" class="font-sans" font-size="12.2" font-weight="700" fill="#FFFFFF">LLM Chấm Rubric</text>
-      <text x="12" y="49" class="font-mono mono-tag">gemini-3.5-flash-lite · 20s SLA</text>
-      <text x="12" y="68" class="font-sans body-txt">• Chấm giải thích Tầng 1 (0–2)</text>
-      <text x="12" y="86" class="font-sans body-txt">• Kiểm tra hợp lệ lập luận T2/T3</text>
-      <text x="12" y="104" class="font-sans body-bold" fill="#A61C1C">• Phát hiện EDGE_28:</text>
-      <text x="12" y="119" class="font-sans body-txt">  đúng đáp số nhưng sai bản chất</text>
-      <text x="12" y="137" class="font-sans body-txt">• Gợi ý mục "Cần ôn lại" cho SV</text>
-      <rect x="12" y="162" width="188" height="24" rx="5" fill="#E8F4FA" stroke="#99C2DB"/>
-      <text x="106" y="178" text-anchor="middle" class="font-sans" font-size="10.2" font-weight="700" fill="#004B77">Pool Key xoay vòng (429/503)</text>
+    <!-- Scoring Box -->
+    <g transform="translate(12, 520)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="432" height="118" rx="9" fill="#FFFFFF" stroke="#00629B" stroke-width="1.4"/>
+      <text x="14" y="26" class="font-sans card-title" fill="#004B77">Tổng hợp điểm &amp; Phân loại 3 mức hiểu</text>
+      <text x="14" y="52" class="font-sans body-txt">2 tầng: 0.40·T1 + 0.60·T2 · 3 tầng: 0.25·T1 + 0.35·T2 + 0.40·T3</text>
+      <rect x="14" y="68" width="124" height="34" rx="6" fill="#EAF5EF" stroke="#8ACBAE"/>
+      <text x="76" y="90" text-anchor="middle" class="font-sans pill-txt" fill="#0E6447">Hiểu (≥ 0.75)</text>
+      <rect x="148" y="68" width="144" height="34" rx="6" fill="#FFF4DC" stroke="#E0B25B"/>
+      <text x="220" y="90" text-anchor="middle" class="font-sans pill-txt" fill="#7A4D00">Chưa chắc</text>
+      <rect x="302" y="68" width="116" height="34" rx="6" fill="#FCECEA" stroke="#E0A5A5"/>
+      <text x="360" y="90" text-anchor="middle" class="font-sans pill-txt" fill="#8E1717">Chưa hiểu</text>
     </g>
   </g>
 
   <!-- Arrow Zone 2 -> Zone 3 -->
-  <line x1="454" y1="312" x2="477" y2="312" stroke="#00629B" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+  <line x1="548" y1="312" x2="566" y2="312" stroke="#00629B" stroke-width="2.4" marker-end="url(#arr-blue)"/>
 
-  <!-- ==================== ZONE 4: LƯU TRỮ SQLITE & HIỆU CHỈNH ML ==================== -->
-  <g transform="translate(966, 130)">
-    <rect x="0" y="0" width="226" height="534" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-    <text x="14" y="22" class="font-sans zone-label">4. Lưu trữ &amp; Học máy</text>
+  <!-- ==================== ZONE 4: LƯU TRỮ 16 BẢNG & ÔN TẬP FSRS ==================== -->
+  <g transform="translate(1044, 128)">
+    <rect x="0" y="0" width="264" height="652" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="14" y="24" class="font-sans zone-label">4. Lưu trữ &amp; Ôn tập FSRS</text>
 
-    <!-- Card 4A: Weighted Scoring -->
-    <g transform="translate(12, 34)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="202" height="124" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.4"/>
-      <text x="12" y="21" class="font-sans card-title">Gộp điểm 2/3 tầng</text>
-      <text x="12" y="37" class="font-mono mono-tag">src/core/scoring.py</text>
-      <text x="12" y="55" class="font-sans body-txt">• 2 tầng: 0.40·T1 + 0.60·T2</text>
-      <text x="12" y="71" class="font-sans" font-size="10.6" fill="#334155">• 3 tầng: 0.25·T1 + 0.35·T2 + 0.40·T3</text>
-      <!-- 3-level pills -->
-      <rect x="10" y="86" width="52" height="24" rx="5" fill="#EAF5EF" stroke="#8ACBAE"/>
-      <text x="36" y="102" text-anchor="middle" class="font-sans" font-size="10" font-weight="700" fill="#0E6447">Hiểu</text>
-      <rect x="68" y="86" width="64" height="24" rx="5" fill="#FFF4DC" stroke="#E0B25B"/>
-      <text x="100" y="102" text-anchor="middle" class="font-sans" font-size="10" font-weight="700" fill="#7A4D00">Chưa chắc</text>
-      <rect x="138" y="86" width="56" height="24" rx="5" fill="#FCECEA" stroke="#E0A5A5"/>
-      <text x="166" y="102" text-anchor="middle" class="font-sans" font-size="10" font-weight="700" fill="#8E1717">Chưa hiểu</text>
+    <!-- Card 4A: SQLite 16 tables -->
+    <g transform="translate(12, 36)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="240" height="154" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.6"/>
+      <rect x="0" y="0" width="240" height="34" rx="8" fill="#1C1D1F"/>
+      <rect x="0" y="22" width="240" height="12" fill="#1C1D1F"/>
+      <text x="120" y="23" text-anchor="middle" class="font-sans card-title-white">CSDL SQLite (16 bảng)</text>
+      <text x="12" y="58" class="font-sans body-txt">• Lõi vấn đáp &amp; minh chứng (5)</text>
+      <text x="12" y="82" class="font-sans body-txt">• Xác thực &amp; Lớp học phần (3)</text>
+      <text x="12" y="106" class="font-sans body-txt">• Đề hỗn hợp &amp; bài làm (5)</text>
+      <text x="12" y="130" class="font-sans body-bold" fill="#0E6447">• Lịch FSRS &amp; Kiểm tra tổng (3)</text>
     </g>
 
-    <!-- Arrow 4A -> 4B -->
-    <line x1="113" y1="158" x2="113" y2="182" stroke="#00629B" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+    <line x1="132" y1="190" x2="132" y2="210" stroke="#00629B" stroke-width="2" marker-end="url(#arr-blue)"/>
 
-    <!-- Card 4B: SQLite 5 tables -->
-    <g transform="translate(12, 186)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="202" height="142" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
-      <rect x="0" y="0" width="202" height="30" rx="8" fill="#1C1D1F"/>
-      <rect x="0" y="20" width="202" height="10" fill="#1C1D1F"/>
-      <text x="101" y="20" text-anchor="middle" class="font-sans" font-size="12.5" font-weight="700" fill="#FFFFFF">CSDL SQLite (5 bảng)</text>
-      <text x="11" y="49" class="font-mono" font-size="10.5" font-weight="700" fill="#00629B">1. users</text>
-      <text x="112" y="49" class="font-sans" font-size="10.2" fill="#475569">lớp, SHA-256</text>
-      <text x="11" y="67" class="font-mono" font-size="10.5" font-weight="700" fill="#00629B">2. problems</text>
-      <text x="112" y="67" class="font-sans" font-size="10.2" fill="#475569">đề, ghim T2/3</text>
-      <text x="11" y="85" class="font-mono" font-size="10.5" font-weight="700" fill="#00629B">3. sessions</text>
-      <text x="112" y="85" class="font-sans" font-size="10.2" fill="#475569">phiên, OCR</text>
-      <text x="11" y="103" class="font-mono" font-size="10.5" font-weight="700" fill="#00629B">4. turns</text>
-      <text x="112" y="103" class="font-sans" font-size="10.2" fill="#475569">T1/T2/T3 log</text>
-      <text x="11" y="121" class="font-mono" font-size="10.5" font-weight="700" fill="#00629B">5. evaluations</text>
-      <text x="112" y="121" class="font-sans" font-size="10.2" fill="#475569">AI + chốt GV</text>
+    <!-- Card 4B: FSRS Learning Loop -->
+    <g transform="translate(12, 214)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="240" height="232" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.6"/>
+      <rect x="0" y="0" width="240" height="34" rx="8" fill="#004B77"/>
+      <rect x="0" y="22" width="240" height="12" fill="#004B77"/>
+      <text x="120" y="23" text-anchor="middle" class="font-sans card-title-white">Vòng lặp Ôn tập FSRS</text>
+      <text x="12" y="58" class="font-sans body-bold">• Bản đồ lỗ hổng 3 nguồn</text>
+      <text x="12" y="82" class="font-sans body-bold" fill="#A61C1C">  0% ≠ Chưa đủ dữ liệu</text>
+      <text x="12" y="106" class="font-sans body-txt">• FSRS-4.5 (4 mức nhớ)</text>
+      <text x="12" y="130" class="font-sans body-txt">  Quên/Khó/Tốt/Dễ · kẹp thi</text>
+      <text x="12" y="154" class="font-sans body-txt">• Kho câu sai cô lập theo SV</text>
+      <rect x="8" y="175" width="224" height="44" rx="6" fill="#EAF5EF" stroke="#A7D7C5"/>
+      <text x="120" y="194" text-anchor="middle" class="font-sans pill-txt" fill="#0E6447">Kiểm tra tổng Trước/Sau</text>
+      <text x="120" y="212" text-anchor="middle" class="font-sans" font-size="12.2" fill="#0E6447">Chấm server · Mở khi ≥ 2 mốc</text>
     </g>
 
-    <!-- Arrow 4B -> 4C (CSV export) -->
-    <line x1="113" y1="328" x2="113" y2="356" stroke="#475569" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arr-dark)"/>
-    <text x="120" y="346" class="font-sans arrow-lbl-muted">CSV 31 cột (0 PII)</text>
+    <line x1="132" y1="446" x2="132" y2="466" stroke="#475569" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arr-dark)"/>
 
     <!-- Card 4C: ML Calibration -->
-    <g transform="translate(12, 360)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="202" height="158" rx="8" fill="#F1F9FC" stroke="#00629B" stroke-width="1.4" stroke-dasharray="5,3"/>
-      <text x="12" y="21" class="font-sans card-title" fill="#004B77">Hiệu chỉnh trọng số ML</text>
-      <text x="12" y="37" class="font-mono mono-tag">scikit-learn · train_eval.py</text>
-      <text x="12" y="56" class="font-sans body-bold">• Logistic Regression</text>
-      <text x="12" y="72" class="font-sans body-txt">• Group CV 5-fold theo</text>
-      <text x="12" y="87" class="font-sans body-txt">  student_code_hash (0 rò rỉ)</text>
-      <text x="12" y="104" class="font-sans body-txt">• ROC-AUC 0.985 · 0% nghi oan</text>
-      <rect x="10" y="116" width="182" height="32" rx="5" fill="#FFFFFF" stroke="#B8D4E6"/>
-      <text x="101" y="130" text-anchor="middle" class="font-sans" font-size="9.5" font-weight="700" fill="#004B77">Xuất proposed_model_config.json</text>
-      <text x="101" y="143" text-anchor="middle" class="font-sans" font-size="9.2" fill="#475569">Không tự ghi đè scoring.py</text>
+    <g transform="translate(12, 470)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="240" height="168" rx="8" fill="#F1F9FC" stroke="#00629B" stroke-width="1.5" stroke-dasharray="5,3"/>
+      <text x="12" y="26" class="font-sans card-title" fill="#004B77">ML Hiệu chỉnh ngoại tuyến</text>
+      <text x="12" y="52" class="font-sans body-txt">• CSV ẩn danh SHA-256 (0 PII)</text>
+      <text x="12" y="76" class="font-sans body-txt">• LogReg Group CV (n=48)</text>
+      <text x="12" y="100" class="font-sans body-bold" fill="#0E6447">• 0% nghi oan · AUC 0.985</text>
+      <rect x="8" y="114" width="224" height="44" rx="6" fill="#FFFFFF" stroke="#B8D4E6"/>
+      <text x="120" y="133" text-anchor="middle" class="font-sans" font-size="12.2" font-weight="700" fill="#004B77">Xuất JSON tham khảo</text>
+      <text x="120" y="151" text-anchor="middle" class="font-sans" font-size="12.2" fill="#475569">Chưa ghi đè lõi chấm chính</text>
     </g>
   </g>
 
-  <!-- Arrow Zone 3 -> Zone 4 -->
-  <line x1="940" y1="226" x2="975" y2="226" stroke="#00629B" stroke-width="2.2" marker-end="url(#arr-blue)"/>
-  <line x1="940" y1="387" x2="975" y2="387" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+  <!-- Arrows Zone 3 -> Zone 4 -->
+  <line x1="1024" y1="242" x2="1042" y2="242" stroke="#00629B" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+  <line x1="1024" y1="696" x2="1034" y2="696" stroke="#334155" stroke-width="1.8"/>
+  <path d="M 1034 696 L 1034 282 L 1042 282" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
 
-  <!-- ==================== ZONE 5: DASHBOARD GIẢNG VIÊN ==================== -->
-  <g transform="translate(1218, 130)">
-    <rect x="0" y="0" width="200" height="534" rx="12" fill="#EAF5EF" stroke="#7CC4A7" stroke-width="1.6"/>
-    <text x="14" y="22" class="font-sans" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#0E6447">5. QUYẾT ĐỊNH CUỐI</text>
+  <!-- ==================== ZONE 5: KIỂM TOÁN & CHỐT ĐIỂM CỦA GV ==================== -->
+  <g transform="translate(1328, 128)">
+    <rect x="0" y="0" width="214" height="652" rx="12" fill="#EAF5EF" stroke="#7CC4A7" stroke-width="1.6"/>
+    <text x="12" y="24" class="font-sans zone-label" fill="#0E6447">5. Kiểm toán &amp; Chốt GV</text>
 
-    <!-- Card 5A: Teacher Dashboard -->
-    <g transform="translate(12, 34)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="176" height="178" rx="8" fill="#FFFFFF" stroke="#12805A" stroke-width="1.5"/>
-      <rect x="0" y="0" width="176" height="30" rx="8" fill="#12805A"/>
-      <rect x="0" y="20" width="176" height="10" fill="#12805A"/>
-      <text x="88" y="20" text-anchor="middle" class="font-sans" font-size="12.2" font-weight="700" fill="#FFFFFF">Dashboard Giảng viên</text>
-      <text x="10" y="49" class="font-sans body-bold">Tổng quan cả lớp</text>
-      <text x="10" y="66" class="font-sans body-txt">• Tỉ lệ 3 mức toàn lớp</text>
-      <text x="10" y="82" class="font-sans body-txt">• Lọc theo môn, mức độ,</text>
-      <text x="10" y="97" class="font-sans body-txt">  cờ cảnh báo (EDGE_28)</text>
-      <text x="10" y="117" class="font-sans body-bold">Kiểm toán minh chứng</text>
-      <text x="10" y="134" class="font-sans body-txt">• Xem từng lượt T1–T2–T3</text>
-      <text x="10" y="150" class="font-sans body-txt">• Phán quyết SymPy &amp; LLM</text>
-      <text x="10" y="166" class="font-sans body-txt">• Tab Ảnh gốc &amp; bản OCR</text>
+    <!-- Card 5A -->
+    <g transform="translate(10, 36)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="194" height="174" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.5"/>
+      <rect x="0" y="0" width="194" height="34" rx="8" fill="#00629B"/>
+      <rect x="0" y="22" width="194" height="12" fill="#00629B"/>
+      <text x="97" y="23" text-anchor="middle" class="font-sans card-title-white">Lớp &amp; Kho đề riêng</text>
+      <text x="12" y="58" class="font-sans body-txt">• Tạo lớp, ghi danh SV</text>
+      <text x="12" y="84" class="font-sans body-txt">• Soạn MCQ, Đúng/Sai,</text>
+      <text x="12" y="106" class="font-sans body-txt">  Tự luận riêng lớp</text>
+      <text x="12" y="132" class="font-sans body-txt">• Ghim câu bắt buộc</text>
+      <text x="12" y="156" class="font-sans body-bold" fill="#004B77">• Giao đề đa định dạng</text>
     </g>
 
-    <!-- Arrow 5A -> 5B -->
-    <line x1="100" y1="212" x2="100" y2="236" stroke="#12805A" stroke-width="2" marker-end="url(#arr-green)"/>
+    <line x1="107" y1="210" x2="107" y2="230" stroke="#12805A" stroke-width="2" marker-end="url(#arr-green)"/>
 
-    <!-- Card 5B: Final Grade Decision -->
-    <g transform="translate(12, 240)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="176" height="144" rx="8" fill="#FFFFFF" stroke="#12805A" stroke-width="2"/>
-      <text x="10" y="21" class="font-sans card-title" fill="#0E6447">Chốt điểm cuối</text>
-      <text x="10" y="40" class="font-sans body-txt">• Chọn mức chính thức</text>
-      <text x="10" y="56" class="font-sans body-txt">• Nhập điểm thang 10</text>
-      <text x="10" y="72" class="font-sans body-txt">  (vd: 2.5/10, 7.0/10)</text>
-      <text x="10" y="88" class="font-sans body-txt">• Ghi nhận xét sư phạm</text>
-      <rect x="8" y="99" width="160" height="35" rx="6" fill="#EAF5EF" stroke="#8ACBAE"/>
-      <text x="88" y="114" text-anchor="middle" class="font-sans" font-size="10.2" font-weight="700" fill="#0E6447">Giữ nguyên đề xuất AI</text>
-      <text x="88" y="128" text-anchor="middle" class="font-sans" font-size="10.2" font-weight="700" fill="#0E6447">Giảng viên chốt cuối ✓</text>
+    <!-- Card 5B -->
+    <g transform="translate(10, 234)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="194" height="196" rx="8" fill="#FFFFFF" stroke="#12805A" stroke-width="1.5"/>
+      <rect x="0" y="0" width="194" height="34" rx="8" fill="#12805A"/>
+      <rect x="0" y="22" width="194" height="12" fill="#12805A"/>
+      <text x="97" y="23" text-anchor="middle" class="font-sans card-title-white">Kiểm toán Minh chứng</text>
+      <text x="12" y="58" class="font-sans body-txt">• Thống kê 3 mức lớp</text>
+      <text x="12" y="84" class="font-sans body-txt">• Lọc cờ EDGE_28</text>
+      <text x="12" y="110" class="font-sans body-txt">• Xem từng lượt T1–T3</text>
+      <text x="12" y="134" class="font-sans body-txt">  kèm kết quả SymPy</text>
+      <text x="12" y="160" class="font-sans body-bold" fill="#0E6447">• Xem Ảnh viết tay gốc</text>
+      <text x="12" y="182" class="font-sans body-txt">  song song bản OCR</text>
     </g>
 
-    <!-- Card 5C: Class & Question Management -->
-    <g transform="translate(12, 400)" filter="url(#shadow-sm)">
-      <rect x="0" y="0" width="176" height="118" rx="8" fill="#FFFFFF" stroke="#00629B" stroke-width="1.3"/>
-      <text x="10" y="21" class="font-sans body-bold" fill="#004B77">Quản trị lớp học</text>
-      <text x="10" y="40" class="font-sans body-txt">• Tab Danh sách SV</text>
-      <text x="10" y="55" class="font-sans body-txt">  (ghi danh, tự nhận diện)</text>
-      <text x="10" y="74" class="font-sans body-txt">• Tab Câu hỏi bắt buộc</text>
-      <text x="10" y="89" class="font-sans body-txt">  (ghim biến thể T2/T3</text>
-      <text x="10" y="104" class="font-sans body-txt">  &amp; câu Tầng 1 tùy chỉnh)</text>
+    <line x1="107" y1="430" x2="107" y2="450" stroke="#12805A" stroke-width="2" marker-end="url(#arr-green)"/>
+
+    <!-- Card 5C -->
+    <g transform="translate(10, 454)" filter="url(#shadow-sm)">
+      <rect x="0" y="0" width="194" height="184" rx="8" fill="#FFFFFF" stroke="#12805A" stroke-width="2"/>
+      <text x="12" y="26" class="font-sans card-title" fill="#0E6447">Chốt điểm cuối (0–10)</text>
+      <text x="12" y="54" class="font-sans body-txt">• Chọn mức chính thức</text>
+      <text x="12" y="78" class="font-sans body-txt">• Nhập điểm thang 10</text>
+      <text x="12" y="102" class="font-sans body-txt">• Ghi nhận xét sư phạm</text>
+      <rect x="10" y="118" width="174" height="52" rx="6" fill="#EAF5EF" stroke="#8ACBAE"/>
+      <text x="97" y="139" text-anchor="middle" class="font-sans pill-txt" fill="#0E6447">AI chỉ gợi ý ban đầu</text>
+      <text x="97" y="159" text-anchor="middle" class="font-sans pill-txt" fill="#0E6447">Giảng viên chốt cuối ✓</text>
     </g>
   </g>
 
-  <!-- Bidirectional Arrow Zone 4 (SQLite) <-> Zone 5 (Dashboard) -->
-  <line x1="1182" y1="387" x2="1227" y2="387" stroke="#12805A" stroke-width="2.2" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
-  <line x1="1182" y1="440" x2="1227" y2="440" stroke="#12805A" stroke-width="1.7" stroke-dasharray="4,2" marker-start="url(#arr-green)"/>
+  <!-- Bidirectional Arrow Zone 4 <-> Zone 5 -->
+  <line x1="1310" y1="242" x2="1326" y2="242" stroke="#12805A" stroke-width="2.4" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+  <line x1="1310" y1="454" x2="1326" y2="454" stroke="#12805A" stroke-width="2" stroke-dasharray="4,2" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
 
   <!-- ==================== FOOTER LEGEND BAR ==================== -->
-  <rect x="22" y="682" width="1396" height="58" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
-  <text x="40" y="704" class="font-sans body-bold" fill="#004B77">Nguyên tắc thiết kế cốt lõi:</text>
+  <rect x="18" y="796" width="1524" height="48" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="34" y="825" class="font-sans body-bold" fill="#004B77">4 nguyên tắc thiết kế:</text>
 
-  <!-- Legend Item 1 -->
-  <rect x="40" y="715" width="10" height="10" rx="2" fill="#BA7800"/>
-  <text x="56" y="724" class="font-sans body-txt"><tspan font-weight="700" fill="#1C1D1F">Trọng tài toán học tất định:</tspan> SymPy kiểm chứng đáp số &amp; lọc biến thể (không dùng AI).</text>
+  <rect x="208" y="814" width="12" height="12" rx="2.5" fill="#BA7800"/>
+  <text x="226" y="825" class="font-sans body-txt"><tspan font-weight="700" fill="#1C1D1F">SymPy tất định</tspan> (0% AI chấm số)</text>
 
-  <!-- Legend Item 2 -->
-  <rect x="556" y="715" width="10" height="10" rx="2" fill="#A61C1C"/>
-  <text x="572" y="724" class="font-sans body-txt"><tspan font-weight="700" fill="#1C1D1F">An toàn đa lớp:</tspan> 0% eval/exec, chặn 4 mẫu Prompt Injection, ẩn danh PII.</text>
+  <rect x="492" y="814" width="12" height="12" rx="2.5" fill="#A61C1C"/>
+  <text x="510" y="825" class="font-sans body-txt"><tspan font-weight="700" fill="#1C1D1F">An toàn đa lớp</tspan> (PBKDF2 · 4/4 PI · 0 PII)</text>
 
-  <!-- Legend Item 3 -->
-  <rect x="984" y="715" width="10" height="10" rx="2" fill="#12805A"/>
-  <text x="1000" y="724" class="font-sans body-txt"><tspan font-weight="700" fill="#1C1D1F">Human-in-the-Loop:</tspan> AI chỉ ước lượng; Giảng viên chốt điểm cuối.</text>
+  <rect x="850" y="814" width="12" height="12" rx="2.5" fill="#00629B"/>
+  <text x="868" y="825" class="font-sans body-txt"><tspan font-weight="700" fill="#1C1D1F">FSRS-4.5</tspan> (0% ≠ Chưa đủ dữ liệu)</text>
+
+  <rect x="1164" y="814" width="12" height="12" rx="2.5" fill="#12805A"/>
+  <text x="1182" y="825" class="font-sans body-txt"><tspan font-weight="700" fill="#1C1D1F">Human-in-the-Loop</tspan> (GV chốt điểm cuối)</text>
 </svg>
