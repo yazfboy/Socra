@@ -9,12 +9,14 @@
   - **Vòng 2:** Cổng 1 QA Kỹ thuật (`6c5d553a`, **`PASS AC`**) · Cổng 2 AI Slop (`fc13df4d`, `FAIL`: 0 nặng, còn 2 `[TRUNG BÌNH]` câu >60 từ & 6 nhãn SVG `<12px`/căn Slide 6) · Cổng 3 Khán giả/BGK (`654a7e8f`, **`PASS AC`**, `9.0/9.4/9.2`).
   - **Vòng 3 (Chốt cuối đồng bộ 10/10 SHA-256):** Cổng 1 QA Kỹ thuật (`b308280b`, **`PASS AC`**: 11/11 slide 0 lỗi console/overflow, 0 `net::ERR_ABORTED`, `01:57`, 6/6 mốc tự dừng + `seeked`, Bảng ML 4 cột sạch, 0 backtick/Markdown thô, `315/315` pytest) · Cổng 2 AI Slop (`217bbfd8`, **`PASS AC`**: 0 nặng, 0 trung bình, 0 câu >55 từ, 129/129 SVG `<text> ≥ 12.0px`, 3 khung Slide 6 thẳng hàng, 11/11 footer HTML=PPTX) · Cổng 3 Khán giả/BGK (`6d7f42b8`, **`PASS AC`**: **`9.3 / 9.5 / 9.4`**, 0 `[BLOCKER]`, `1.402` từ / `600s`, max `153.8 wpm`, 16 Q&A `≤ 30s`).
 
+  - **Rút gọn Slide & Dọn gọn `docs/pitch/`:** `phase-coder` (`c0d7502e`) → `phase-qa` (`46e28f0e`) **`PASS AC`** (`Socra_Pitch_Deck.pptx` 11 slide siêu gọn 29–73 từ/slide, nhúng độc lập `Socra_Demo_Backup.mp4` trong Slide 10; `data/demo_backup.db` an toàn; `docs/pitch/` còn đúng 4 file chính thức).
+
 ## 2. Stack & Lệnh chạy
 - **Stack:** Python 3.12+, Streamlit, SQLite3 (16 bảng), SymPy, OpenCV, Pillow, NumPy, Pandas, Scikit-learn, Matplotlib, Google GenAI, OpenAI, Pydantic, Pytest.
 - **Cài đặt:** `python -m pip install -r requirements.txt`
 - **Chạy Web App (Gemini API thật theo `.env`):** `streamlit run src/ui/app.py` (`http://localhost:8501`).
 - **Chạy Demo Phase 7 offline (Mock + DB riêng an toàn):** `$env:LLM_PROVIDER="mock"; $env:SOCRA_DB_PATH="$env:TEMP\socra_demo.db"; streamlit run src/ui/app.py` (tài khoản điền nhanh: GV `gv_demo`, SV `sv_an`, SV `sv_minh` / `Socra@2026`).
-- **Chạy Dashboard dự phòng Chung kết:** `$env:SOCRA_DB_PATH="docs/pitch/demo_backup.db"; streamlit run src/ui/app.py`
+- **Chạy Dashboard dự phòng Chung kết:** `$env:SOCRA_DB_PATH="data/demo_backup.db"; streamlit run src/ui/app.py`
 - **Chạy toàn bộ bộ test tự động (offline):** `$env:LLM_PROVIDER="mock"; $env:SOCRA_DB_PATH="$env:TEMP\socra_test.db"; python -m pytest -v` (`315/315` pass: SymPy 208, OCR 31, Core 19, UI 16, ML 10, Auth/LMS 9, Exams 10, Learning Loop 9, Phase 7 E2E 3).
 - **Chạy CLI & ML (Gói 4/6):** `python -m src.core.cli --demo --mock` | `python -m src.ml.train_eval --csv <csv> --out <dir>`
 
@@ -25,7 +27,7 @@
 - `src/sympy_judge/`, `src/ocr/`, `src/ml/` — Trọng tài SymPy (10 `check_type`), OCR viết tay (`95%` trên `n=100`), huấn luyện ML (`train_eval.py`) — bảo toàn nguyên vẹn.
 - `src/core/` — `schema.sql` (16 bảng + migrate an toàn DB cũ), `db.py`, `sanitizer.py`, `scoring.py`, `prompts.py`, `engine.py`, `cli.py`, và **mới (Phase 7):** `auth.py` (PBKDF2 + token phiên + RBAC), `exam_engine.py` (thi hỗn hợp + kho chung/riêng + chọn lọc 3 tiêu chí), `learning_loop.py` (Bản đồ lỗ hổng + FSRS-4.5 + Kho câu sai/Lịch sử + Kiểm tra tổng Trước/Sau).
 - `src/ui/` — `app.py` (đăng nhập + 3 không gian SV + bảo vệ vai trò GV), `api_client.py` (cầu nối duy nhất + lazy facade `exams`/`learning`), `styles.py`, `theme.css` (Figma LMS light mode `#00629B`), `pages/student_flow.py`, `pages/teacher_dashboard.py` (5 tab gồm Lớp & Kho đề), và **mới (Phase 7):** `pages/exam_flow.py`, `pages/learning_hub.py`.
-- `docs/pitch/` — Bộ tài liệu Chung kết đã đồng bộ trọn vẹn sau Phase 7: Hình 1 kiến trúc 16 bảng (`architecture_hinh1.svg/.png`), Slide 16:9 (`Socra_Pitch_Deck.html/.pptx`, 11 slide, Slide 10 video `01:57` 0 `ERR_ABORTED`), Script 10 phút + 16 câu Q&A (`pitch_script_10min.md`, `Socra_Pitch_Script_10min.docx`), Báo cáo 13 hình (`BaoCao_DuAn_Socra_HKT.md/.html/.docx/.pdf`), ảnh thật trong `report_assets/` (gitignored), cùng `Socra_Demo_Backup.mp4` (`01:57`) và `demo_backup.db` bảo toàn nguyên vẹn.
+- `docs/pitch/` — Đã dọn gọn còn đúng **4 file chính thức** mang đi thi (đều thuộc `.gitignore` nhị phân): `BaoCao_DuAn_Socra_HKT.pdf`, `Socra_Pitch_Script_10min.docx`, `Socra_Demo_Backup.mp4` (`01:57`), `Socra_Pitch_Deck.pptx` (11 slide tối giản 29–73 từ/slide, nhúng sẵn MP4 trong Slide 10). DB dự phòng offline chuyển sang `data/demo_backup.db` (gitignored).
 - `tests/` — `test_sympy_judge.py`, `test_ocr.py`, `test_core.py`, `test_ui.py`, `test_ml.py`, và **mới (Phase 7):** `test_auth_lms.py`, `test_lms_exams.py`, `test_learning_loop.py`, `test_phase7_e2e.py`.
 
 ## 4. Quyết định kỹ thuật & Số liệu kiểm chứng chuẩn
