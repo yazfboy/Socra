@@ -7,12 +7,13 @@ No answers, explanations, rubrics, or subtopics are ever shown while the student
 from __future__ import annotations
 
 import html
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Optional
 
 import streamlit as st
 
-from src.ui.api_client import SocraApiClient
+from src.ui.api_client import DuplicateTurnError, SocraApiClient
 from src.ui.styles import (
     DIFFICULTY_LABELS,
     SUBJECT_LABELS,
@@ -305,8 +306,11 @@ def _render_taking_stage(client: SocraApiClient, current_user: dict[str, Any]) -
 
     if mcq_items:
         st.html(f"<h2>Phần I — Trắc nghiệm ({len(mcq_items)} câu)</h2>")
+        seen_mcq: Counter[str] = Counter()
         for idx, it in enumerate(mcq_items, start=1):
             qid = str(it["question_ref_id"])
+            seen_mcq[qid] += 1
+            ksuf = qid if seen_mcq[qid] == 1 else f"{qid}_{idx}"
             q = it.get("question") or {}
             opts = q.get("options") or []
             opt_keys = [str(o["key"]) for o in opts]
@@ -314,7 +318,7 @@ def _render_taking_stage(client: SocraApiClient, current_user: dict[str, Any]) -
             topic_vi = TOPIC_LABELS.get(str(q.get("topic") or ""), str(q.get("topic") or ""))
             diff_vi = DIFFICULTY_LABELS.get(str(q.get("difficulty") or ""), "")
 
-            with st.container(key=f"sc_read_ef_mcq_{attempt_id}_{qid}"):
+            with st.container(key=f"sc_read_ef_mcq_{attempt_id}_{ksuf}"):
                 st.html(
                     f'<div class="sc-titleline"><h3>Câu {idx}</h3>'
                     f"<span>{html.escape(topic_vi)} · {html.escape(diff_vi)} · {float(it.get('points', 1.0)):g} điểm</span></div>"
@@ -325,15 +329,18 @@ def _render_taking_stage(client: SocraApiClient, current_user: dict[str, Any]) -
                     options=opt_keys,
                     index=None,
                     format_func=lambda k, m=opt_labels: m.get(k, k),
-                    key=f"ef_ans_mcq_{attempt_id}_{qid}",
+                    key=f"ef_ans_mcq_{attempt_id}_{ksuf}",
                     label_visibility="collapsed",
                 )
                 objective_answers[qid] = str(choice or "")
 
     if tf_items:
         st.html(f"<h2>Phần II — Đúng / Sai ({len(tf_items)} câu)</h2>")
+        seen_tf: Counter[str] = Counter()
         for idx, it in enumerate(tf_items, start=1):
             qid = str(it["question_ref_id"])
+            seen_tf[qid] += 1
+            ksuf = qid if seen_tf[qid] == 1 else f"{qid}_{idx}"
             q = it.get("question") or {}
             opts = q.get("options") or [
                 {"key": "True", "label": "Đúng"},
@@ -343,7 +350,7 @@ def _render_taking_stage(client: SocraApiClient, current_user: dict[str, Any]) -
             opt_labels = {str(o["key"]): str(o["label"]) for o in opts}
             topic_vi = TOPIC_LABELS.get(str(q.get("topic") or ""), str(q.get("topic") or ""))
 
-            with st.container(key=f"sc_read_ef_tf_{attempt_id}_{qid}"):
+            with st.container(key=f"sc_read_ef_tf_{attempt_id}_{ksuf}"):
                 st.html(
                     f'<div class="sc-titleline"><h3>Nhận định {idx}</h3>'
                     f"<span>{html.escape(topic_vi)} · {float(it.get('points', 1.0)):g} điểm</span></div>"
@@ -355,7 +362,7 @@ def _render_taking_stage(client: SocraApiClient, current_user: dict[str, Any]) -
                     index=None,
                     format_func=lambda k, m=opt_labels: m.get(k, k),
                     horizontal=True,
-                    key=f"ef_ans_tf_{attempt_id}_{qid}",
+                    key=f"ef_ans_tf_{attempt_id}_{ksuf}",
                     label_visibility="collapsed",
                 )
                 objective_answers[qid] = str(choice or "")
@@ -365,8 +372,11 @@ def _render_taking_stage(client: SocraApiClient, current_user: dict[str, Any]) -
         st.caption(
             "Sau khi nộp phần viết, hệ thống sẽ chọn tối đa 2 câu tự luận trọng tâm để bạn vấn đáp 2–3 tầng (đảm bảo thời lượng ≤ 10 phút)."
         )
+        seen_essay: Counter[str] = Counter()
         for idx, it in enumerate(essay_items, start=1):
             pid = str(it["question_ref_id"])
+            seen_essay[pid] += 1
+            ksuf = pid if seen_essay[pid] == 1 else f"{pid}_{idx}"
             prob = it.get("question") or {}
             topic_vi = TOPIC_LABELS.get(str(prob.get("topic") or ""), str(prob.get("topic") or ""))
             diff_vi = DIFFICULTY_LABELS.get(str(prob.get("difficulty") or ""), "")
@@ -374,7 +384,7 @@ def _render_taking_stage(client: SocraApiClient, current_user: dict[str, Any]) -
             if it.get("is_mandatory_oral") or prob.get("is_mandatory"):
                 badges.append(chip("Trọng tâm vấn đáp", "blue", "lock"))
 
-            with st.container(key=f"sc_read_ef_essay_{attempt_id}_{pid}"):
+            with st.container(key=f"sc_read_ef_essay_{attempt_id}_{ksuf}"):
                 st.html(
                     f'<div class="sc-titleline"><h3>Bài tự luận {idx} ({html.escape(pid)})</h3>'
                     f"<span>{html.escape(topic_vi)} · {html.escape(diff_vi)} · {float(it.get('points', 3.0)):g} điểm</span></div>"
@@ -387,17 +397,17 @@ def _render_taking_stage(client: SocraApiClient, current_user: dict[str, Any]) -
                 ans_latex = st.text_input(
                     f"Đáp án cuối (LaTeX) — {pid}",
                     placeholder=r"Ví dụ: 1 hoặc \frac{1}{2} hoặc m \neq 2",
-                    key=f"ef_essay_latex_{attempt_id}_{pid}",
+                    key=f"ef_essay_latex_{attempt_id}_{ksuf}",
                 )
             with col_prev:
                 st.html('<p class="sc-fieldlabel">Xem trước công thức</p>')
-                render_latex_preview(ans_latex or "", key=f"ef_essay_{attempt_id}_{pid}")
+                render_latex_preview(ans_latex or "", key=f"ef_essay_{attempt_id}_{ksuf}")
 
             reasoning = st.text_area(
                 f"Trình bày ngắn gọn cách làm — {pid}",
                 placeholder="Nêu công thức, điều kiện áp dụng và các bước biến đổi chính...",
                 height=96,
-                key=f"ef_essay_reason_{attempt_id}_{pid}",
+                key=f"ef_essay_reason_{attempt_id}_{ksuf}",
             )
             essay_answers[pid] = {
                 "answer_latex": (ans_latex or "").strip(),
@@ -619,13 +629,13 @@ def _render_oral_stage(client: SocraApiClient, current_user: dict[str, Any]) -> 
         st.markdown(format_math_markdown(str(st.session_state.get("ef_oral_problem_prompt") or "")))
 
     # Completed turn feedback history (never leaks expected answer)
-    for turn in st.session_state.get("ef_oral_turn_history") or []:
+    for idx, turn in enumerate(st.session_state.get("ef_oral_turn_history") or [], start=1):
         t_no = int(turn["tier"])
         r_score = int(turn.get("rubric_score") or 0)
         tone = _RUBRIC_TONES.get(r_score, "chuachac")
         lead = f"Tầng {t_no} ({TIER_LABELS.get(t_no, '')}) — Rubric {r_score}/2"
         fb = plain_markdown(student_feedback(str(turn.get("feedback") or "")))
-        render_notice(f"ef_hist_{sid}_{t_no}", tone, lead, fb)
+        render_notice(f"ef_hist_{sid}_{t_no}_{idx}", tone, lead, fb)
 
     if locked:
         lead = "Đã hoàn thành lượt vấn đáp câu này" if ready else "Hết thời gian 10 phút"
@@ -697,13 +707,17 @@ def _render_oral_stage(client: SocraApiClient, current_user: dict[str, Any]) -> 
             if tier in (2, 3) and not (ans_latex or "").strip():
                 st.warning("Nhập đáp án cuối của bài biến thể trước khi gửi.")
                 return
+            history = list(st.session_state.get("ef_oral_turn_history") or [])
+            if any(int(t["tier"]) == tier for t in history):
+                st.rerun()
+                return
             try:
                 resp = client.submit_answer(
                     session_id=sid,
                     answer_latex=(ans_latex or "").strip(),
                     reasoning_text=(reasoning or "").strip(),
+                    expected_tier=tier,
                 )
-                history = list(st.session_state.get("ef_oral_turn_history") or [])
                 history.append(
                     {
                         "tier": resp.completed_tier,
@@ -726,6 +740,29 @@ def _render_oral_stage(client: SocraApiClient, current_user: dict[str, Any]) -> 
                 st.session_state["ef_oral_active_variant"] = (
                     resp.next_variant.model_dump() if resp.next_variant else None
                 )
+                st.rerun()
+            except DuplicateTurnError:
+                ev = client.get_session_evidence(sid, actor=current_user)
+                if ev:
+                    sess = ev.get("session") or {}
+                    st_turns = [t for t in (ev.get("turns") or []) if t.get("role") == "student"]
+                    st.session_state["ef_oral_turn_history"] = [
+                        {
+                            "tier": int(t["tier"]),
+                            "rubric_score": int(t.get("rubric_score") or 0),
+                            "feedback": str(t.get("llm_feedback") or ""),
+                            "sympy_status": str(t.get("sympy_status") or "skipped"),
+                        }
+                        for t in st_turns
+                    ]
+                    st.session_state["ef_oral_ready_to_finish"] = bool(sess.get("ready_to_finish"))
+                    st.session_state["ef_oral_tier3_triggered"] = bool(sess.get("tier3_triggered"))
+                    st.session_state["ef_oral_tier3_reason"] = sess.get("tier3_reason")
+                    st.session_state["ef_oral_current_tier"] = int(sess.get("current_tier") or tier)
+                    active_var = sess.get("active_variant")
+                    st.session_state["ef_oral_active_variant"] = active_var
+                    if active_var:
+                        st.session_state["ef_oral_question_latex"] = active_var.get("prompt_latex", "")
                 st.rerun()
             except Exception as exc:
                 st.error(sanitize_error_message(exc))

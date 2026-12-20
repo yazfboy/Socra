@@ -160,6 +160,10 @@ def _count_configured_problems(problems: list[dict[str, Any]]) -> int:
 # Overview and mode navigation
 # ---------------------------------------------------------------------------
 
+def _open_bank_upload_view() -> None:
+    st.session_state["td_active_view"] = "bank"
+
+
 def _render_overview(
     sessions: list[dict[str, Any]],
     student_count: int,
@@ -403,7 +407,7 @@ def _render_session_evidence(
     )
     with tab_turns:
         st.html(score_table_html(evaluation))
-        _render_turns(evidence.get("turns") or [])
+        _render_turns(evidence.get("turns") or [], session_id=str(session.get("session_id", "")))
     with tab_submission:
         _render_submission(session, problem)
     with tab_photo:
@@ -529,26 +533,45 @@ def _render_flags(evaluation: dict[str, Any]) -> None:
     st.html(f'<ul class="sc-flags" aria-label="Cảnh báo">{rows}</ul>')
 
 
-def _render_turns(turns: list[dict[str, Any]]) -> None:
+def _render_turns(turns: list[dict[str, Any]], session_id: str = "") -> None:
     answers = [t for t in turns if t.get("role") == "student"]
     questions = {t["tier"]: t for t in turns if t.get("role") == "system"}
     if not answers:
         st.markdown("Sinh viên chưa trả lời câu nào trong phiên này.")
-    for turn in answers:
+    tier_counts = Counter(t["tier"] for t in answers)
+    for idx, turn in enumerate(answers, start=1):
         tier = turn["tier"]
-        with st.container(key=f"sc_turn_{tier}"):
-            _render_turn(turn, questions.get(tier, {}))
+        raw_sid = str(turn.get("session_id") or session_id or "")
+        safe_sid = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_sid).strip("_")
+        turn_uid = turn.get("turn_id")
+        if turn_uid is None:
+            turn_uid = turn.get("turn_no")
+        safe_uid = (
+            re.sub(r"[^A-Za-z0-9_-]+", "_", str(turn_uid if turn_uid is not None else "t")).strip("_")
+            or "t"
+        )
+        key_suffix = f"{safe_sid}_{safe_uid}_{idx}" if safe_sid else f"{safe_uid}_{idx}"
+        turn_label = f"Lượt #{idx}" if tier_counts[tier] > 1 else ""
+        with st.container(key=f"sc_turn_{tier}_{key_suffix}"):
+            _render_turn(turn, questions.get(tier, {}), key_suffix=key_suffix, turn_label=turn_label)
 
 
-def _render_turn(turn: dict[str, Any], question: dict[str, Any]) -> None:
+def _render_turn(
+    turn: dict[str, Any],
+    question: dict[str, Any],
+    key_suffix: str = "",
+    turn_label: str = "",
+) -> None:
     tier = turn["tier"]
+    meta_text = " · ".join(filter(None, [turn_label, turn.get("variant_id") or ""]))
     st.html(
         f'<div class="sc-titleline"><h3>Tầng {tier}: {html.escape(TIER_LABELS.get(tier, "").lower())}</h3>'
-        f"<span>{html.escape(turn.get('variant_id') or '')}</span></div>"
+        f"<span>{html.escape(meta_text)}</span></div>"
     )
     prompt = turn.get("prompt_text") or question.get("prompt_text") or ""
     if prompt:
-        with st.container(key=f"sc_read_turn_{tier}"):
+        read_key = f"sc_read_turn_{tier}_{key_suffix}" if key_suffix else f"sc_read_turn_{tier}"
+        with st.container(key=read_key):
             st.markdown(format_math_markdown(prompt))
 
     if tier > 1:
@@ -1172,6 +1195,226 @@ def _render_questions_view(
 # View 5: Shared vs Class Question Banks & Hybrid Exam Builder (Phase 7.2A)
 # ---------------------------------------------------------------------------
 
+def _render_bank_upload_panel(
+    client: SocraApiClient,
+    actor: dict[str, Any],
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
+    """Bulk upload card (.json / .csv) visible at the top of `Kho đề & Bài thi`."""
+    if current_user is not None and current_user.get("role") != "teacher":
+        st.error("Chỉ tài khoản Giảng viên mới được phép tải file câu hỏi lên hệ thống.")
+        return
+
+    nonce = int(st.session_state.get("td_bank_upload_nonce") or 0)
+    classes = client.list_classes(actor=current_user)
+    class_map = {c["class_id"]: c for c in classes}
+
+    with st.container(key="sc_card_bank_upload"):
+        st.html(
+            '<div class="sc-titleline">'
+            '<h2>Tải câu hỏi hàng loạt từ file (.json / .csv)</h2>'
+            f'<div>{chip("Trắc nghiệm · Đúng/Sai · Tự luận", "blue", "check")}</div>'
+            '</div>'
+        )
+        st.caption(
+            "Nạp nhanh câu hỏi vào Kho đề riêng theo lớp hoặc Kho đề dùng chung; "
+            "hệ thống tự động kiểm tra cấu trúc và công thức SymPy từng dòng trước khi lưu."
+        )
+
+        col_target, col_samples = st.columns([1.35, 1], gap="large")
+        with col_target:
+            upload_scope = st.radio(
+                "Đích nạp câu hỏi",
+                options=["shared", "class"],
+                format_func=lambda s: (
+                    "Kho đề dùng chung (tất cả sinh viên)" if s == "shared" else "Kho đề riêng theo lớp"
+                ),
+                horizontal=True,
+                key="td_bank_upload_scope",
+            )
+            upload_class_id: Optional[str] = None
+            sample_subject: Optional[str] = None
+            target_label = "Kho đề dùng chung"
+            if upload_scope == "class":
+                if not classes:
+                    st.warning("Chưa có lớp học phần nào. Tạo lớp ở tab Lớp học phần hoặc chọn Kho đề dùng chung.")
+                else:
+                    upload_class_id = st.selectbox(
+                        "Chọn lớp học phần nhận câu hỏi",
+                        options=list(class_map),
+                        format_func=lambda cid: (
+                            f"{class_map[cid]['class_code']} — {class_map[cid]['class_name']} "
+                            f"({SUBJECT_LABELS.get(class_map[cid]['subject'], class_map[cid]['subject'])})"
+                        ),
+                        key="td_bank_upload_class_id",
+                    )
+                    cls_info = class_map[upload_class_id]
+                    sample_subject = str(cls_info["subject"])
+                    target_label = f"Lớp {cls_info['class_code']}"
+
+        with col_samples:
+            st.html('<p class="sc-subhead">Tải file mẫu chuẩn</p>')
+            templates = client.get_question_upload_templates(subject=sample_subject)
+            suffix = sample_subject or "all"
+            dl_col1, dl_col2 = st.columns(2, gap="small")
+            with dl_col1:
+                st.download_button(
+                    "Mẫu .json",
+                    data=templates["json"],
+                    file_name=f"socra_mau_cau_hoi_{suffix}.json",
+                    mime="application/json",
+                    icon=":material/download:",
+                    width="stretch",
+                    key="td_btn_dl_template_json",
+                )
+            with dl_col2:
+                st.download_button(
+                    "Mẫu .csv (Excel)",
+                    data=templates["csv"],
+                    file_name=f"socra_mau_cau_hoi_{suffix}.csv",
+                    mime="text/csv",
+                    icon=":material/download:",
+                    width="stretch",
+                    key="td_btn_dl_template_csv",
+                )
+            st.caption("Để trống mã câu hỏi nếu muốn hệ thống tự sinh mã không trùng.")
+
+        with st.expander("Hướng dẫn cột dữ liệu & giá trị hợp lệ"):
+            st.markdown(
+                "- **Định dạng `question_type`:** `mcq` (trắc nghiệm), `true_false` (Đúng/Sai), `essay` (tự luận).\n"
+                "- **Môn `subject`:** `calculus` (`limit`, `derivative`, `integral`) · "
+                "`algebra` (`determinant`, `linear_system`, `matrix`, `rank`, `vector_space`).\n"
+                "- **Độ khó `difficulty`:** `easy` / `medium` / `hard` (mặc định `medium`).\n"
+                "- **Tự luận (`essay`):** bắt buộc `expected_answer_latex` hợp lệ SymPy; "
+                "`check_type` gồm `value`, `limit`, `derivative`, `antiderivative`, `definite_integral`, "
+                "`matrix`, `condition`, `vector`, `tuple_values`, `nullspace_basis`."
+            )
+
+        uploaded = st.file_uploader(
+            "Chọn file câu hỏi (.json hoặc .csv, tối đa 2 MB)",
+            type=["json", "csv"],
+            key=f"td_bank_upload_file_{nonce}",
+        )
+
+        if uploaded is None:
+            return
+
+        if upload_scope == "class" and not upload_class_id:
+            st.error("Vui lòng tạo hoặc chọn lớp học phần trước khi kiểm tra và nạp file.")
+            return
+
+        preview = client.preview_question_upload(
+            file_bytes=uploaded.getvalue(),
+            filename=uploaded.name,
+            scope=upload_scope,
+            class_id=upload_class_id,
+            actor=actor,
+        )
+
+        if preview["fatal_error"]:
+            st.error(f"**Không thể đọc file `{uploaded.name}`:** {preview['fatal_error']}")
+            return
+
+        valid_items: list[dict[str, Any]] = preview["valid_items"]
+        errors: list[dict[str, str]] = preview["errors"]
+        counts = preview["counts"]
+
+        st.html(
+            '<div class="sc-upload-summary">'
+            f'<div class="sc-upload-kpi"><span>Tổng dòng đọc</span><b>{preview["total_rows"]}</b></div>'
+            f'<div class="sc-upload-kpi is-ok"><span>Hợp lệ</span><b>{len(valid_items)}</b></div>'
+            f'<div class="sc-upload-kpi {"is-err" if errors else ""}"><span>Lỗi định dạng</span><b>{len(errors)}</b></div>'
+            f'<div class="sc-upload-kpi"><span>Cơ cấu hợp lệ</span>'
+            f'<b class="is-compact">{counts["mcq"]} MCQ · {counts["true_false"]} Đ/S · {counts["essay"]} Tự luận</b></div>'
+            '</div>'
+        )
+
+        if errors:
+            st.warning(
+                f"Phát hiện **{len(errors)} lỗi** trong `{uploaded.name}`. "
+                "Xem chi tiết từng dòng bên dưới để chỉnh sửa file (hoặc chỉ nạp các dòng hợp lệ nếu có)."
+            )
+            err_df = pd.DataFrame(
+                {
+                    "Dòng / Mục": [e["row"] for e in errors],
+                    "Trường lỗi": [e["field"] for e in errors],
+                    "Chi tiết lỗi": [e["error"] for e in errors],
+                }
+            )
+            st.dataframe(
+                err_df,
+                hide_index=True,
+                width="stretch",
+                height=_HEADER_HEIGHT + min(len(err_df), 8) * _ROW_HEIGHT,
+                row_height=_ROW_HEIGHT,
+                column_config={
+                    "Dòng / Mục": st.column_config.TextColumn(width=100),
+                    "Trường lỗi": st.column_config.TextColumn(width=165),
+                    "Chi tiết lỗi": st.column_config.TextColumn(width="large"),
+                },
+                key=f"td_upload_errors_table_{nonce}",
+            )
+
+        if valid_items:
+            preview_df = pd.DataFrame(
+                {
+                    "Dòng": [it["row"] for it in valid_items],
+                    "Loại": [
+                        "Trắc nghiệm"
+                        if it["item_type"] == "mcq"
+                        else ("Đúng/Sai" if it["item_type"] == "true_false" else "Tự luận")
+                        for it in valid_items
+                    ],
+                    "Môn": [SUBJECT_LABELS.get(it["subject"], it["subject"]) for it in valid_items],
+                    "Chuyên đề": [TOPIC_LABELS.get(it["topic"], it["topic"]) for it in valid_items],
+                    "Độ khó": [DIFFICULTY_LABELS.get(it["difficulty"], it["difficulty"]) for it in valid_items],
+                    "Nội dung": [it["prompt_latex"][:90] for it in valid_items],
+                    "Đáp án chuẩn": [
+                        it.get("correct_option")
+                        if it["item_type"] != "essay"
+                        else it.get("expected_answer_latex", "")
+                        for it in valid_items
+                    ],
+                }
+            )
+            st.dataframe(
+                preview_df,
+                hide_index=True,
+                width="stretch",
+                height=_HEADER_HEIGHT + min(len(preview_df), 8) * _ROW_HEIGHT,
+                row_height=_ROW_HEIGHT,
+                key=f"td_upload_preview_table_{nonce}",
+            )
+
+            btn_label = (
+                f"Chỉ nạp {len(valid_items)} câu hợp lệ vào {target_label}"
+                if errors
+                else f"Nạp {len(valid_items)} câu hỏi vào {target_label}"
+            )
+            upload_fb = st.container()
+            if st.button(btn_label, type="primary", key=f"td_btn_import_upload_{nonce}"):
+                with upload_fb:
+                    try:
+                        res = client.import_questions(
+                            items=valid_items,
+                            scope=upload_scope,
+                            class_id=upload_class_id,
+                            actor=actor,
+                        )
+                        st.session_state["td_bank_upload_nonce"] = nonce + 1
+                        skipped_note = f" (đã bỏ qua {len(errors)} lỗi)" if errors else ""
+                        st.session_state["td_flash_msg"] = (
+                            f"Đã nạp thành công {res['imported_count']} câu hỏi vào {target_label}: "
+                            f"{res['counts']['mcq']} Trắc nghiệm · {res['counts']['true_false']} Đúng/Sai · "
+                            f"{res['counts']['essay']} Tự luận{skipped_note}."
+                        )
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(sanitize_error_message(exc))
+        else:
+            st.error("Không có câu hỏi hợp lệ nào để nạp. Vui lòng sửa file theo bảng lỗi phía trên.")
+
+
 def _render_bank_view(
     client: SocraApiClient,
     current_user: Optional[dict[str, Any]] = None,
@@ -1199,8 +1442,10 @@ def _render_bank_view(
 
     st.caption(
         "Quản lý tách biệt Kho đề dùng chung (16 đề gốc + ngân hàng trắc nghiệm/Đúng-Sai chuẩn) "
-        "và Kho đề riêng theo từng lớp học phần; lắp ráp bài thi hỗn hợp để giao cho sinh viên."
+        "và Kho đề riêng theo từng lớp học phần; tải file câu hỏi hàng loạt hoặc lắp ráp bài thi hỗn hợp."
     )
+
+    _render_bank_upload_panel(client, actor=actor, current_user=current_user)
 
     tab_shared, tab_class, tab_exams = st.tabs(
         ["Kho đề dùng chung", "Kho đề riêng theo lớp", "Bài thi hỗn hợp"]
@@ -1250,8 +1495,8 @@ def _render_bank_view(
             st.info("Chưa có câu hỏi khách quan dùng chung.")
 
         st.html(
-            f'<div class="sc-titleline" style="margin-top:1rem"><h3>Ngân hàng đề tự luận dùng chung (Gói 1)</h3>'
-            f"<span>{len(shared_essays)} đề gốc</span></div>"
+            f'<div class="sc-titleline" style="margin-top:1rem"><h3>Ngân hàng đề tự luận dùng chung</h3>'
+            f"<span>{len(shared_essays)} đề</span></div>"
         )
         if shared_essays:
             essay_df = pd.DataFrame(
@@ -1701,6 +1946,17 @@ def render_teacher_dashboard(
         exam_count,
         mandatory_count,
     )
+    if view != "bank":
+        with st.container(key="sc_teacher_quick_upload", horizontal=True, vertical_alignment="center"):
+            st.html(
+                '<p class="sc-note">Cần nạp nhanh nhiều câu hỏi Trắc nghiệm, Đúng/Sai hoặc Tự luận?</p>'
+            )
+            st.button(
+                "Tải file câu hỏi (.json / .csv)",
+                icon=":material/upload_file:",
+                on_click=_open_bank_upload_view,
+                key="td_btn_quick_open_bank_upload",
+            )
     # Fixed container keeps Streamlit widget tree indices stable across reruns.
     with st.container(key="sc_teacher_flash"):
         flash = st.session_state.pop("td_flash_msg", None)

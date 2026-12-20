@@ -12,6 +12,8 @@ All backend & OCR calls go strictly through `SocraApiClient`.
 from __future__ import annotations
 
 import html
+import re
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -19,7 +21,7 @@ from typing import Any, Optional
 import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
-from src.ui.api_client import SocraApiClient
+from src.ui.api_client import DuplicateTurnError, SocraApiClient
 from src.ui.styles import (
     DIFFICULTY_LABELS,
     SUBJECT_LABELS,
@@ -655,13 +657,14 @@ def _render_ocr_steps(steps: list[dict[str, Any]]) -> None:
     if not steps:
         st.markdown("Chưa đọc được bước nào từ ảnh. Bạn tự gõ đáp án và các bước làm ở phần dưới.")
         return
-    for step in steps:
+    for idx, step in enumerate(steps, start=1):
         number = step.get("step_no", "?")
+        safe_number = re.sub(r"[^A-Za-z0-9_-]+", "_", str(number)).strip("_") or str(idx)
         confidence = float(step.get("confidence", 0.0))
         sure = confidence >= 0.85
         verdict = "Đọc rõ" if sure else "Nên kiểm tra lại"
         line = [plain_markdown(step.get("text") or ""), inline_math(step.get("latex") or "")]
-        with st.container(key=f"sc_step_{number}"):
+        with st.container(key=f"sc_step_{safe_number}_{idx}"):
             st.html(
                 f'<div class="sc-titleline"><p class="sc-subhead">Bước {html.escape(str(number))}</p>'
                 f"{chip(f'{verdict}, {confidence * 100:.0f}%', 'hieu' if sure else 'chuachac')}</div>"
@@ -672,6 +675,52 @@ def _render_ocr_steps(steps: list[dict[str, Any]]) -> None:
 # ---------------------------------------------------------------------------
 # Stage 3: 3-Tier Oral Examination with Live <= 600s Countdown
 # ---------------------------------------------------------------------------
+
+def _sync_student_state_from_db(client: SocraApiClient, session_id: str) -> None:
+    """Rehydrate student exam state from SQLite after a duplicate-submit guard triggers."""
+    evidence = client.get_session_evidence(session_id)
+    if not evidence:
+        return
+    session = evidence.get("session") or {}
+    turns = evidence.get("turns") or []
+    student_turns = [t for t in turns if t.get("role") == "student"]
+    rebuilt: list[dict[str, Any]] = []
+    for t in student_turns:
+        t_no = int(t["tier"])
+        rebuilt.append(
+            {
+                "tier": t_no,
+                "question_latex": t.get("prompt_text") or "",
+                "variant_id": t.get("variant_id") or "",
+                "expected_answer_latex": t.get("expected_answer_latex") or "",
+                "student_answer_latex": t.get("student_answer_latex") or "",
+                "student_reasoning": t.get("student_reasoning") or "",
+                "sympy_status": t.get("sympy_status") or "skipped",
+                "sympy_detail": t.get("sympy_detail") or "",
+                "rubric_score": int(t.get("rubric_score") or 0),
+                "reasoning_valid": bool(t.get("reasoning_valid")),
+                "feedback": t.get("llm_feedback") or "",
+                "grader_source": "db_sync",
+                "api_fallback": False,
+                "injection_flagged": bool(t.get("injection_flagged")),
+                "tier3_triggered": bool(session.get("tier3_triggered")) if t_no == 2 else False,
+                "tier3_reason": session.get("tier3_reason") if t_no == 2 else None,
+                "next_tier": int(session.get("current_tier") or t_no),
+                "next_question_latex": (session.get("active_variant") or {}).get("prompt_latex", ""),
+                "next_variant": session.get("active_variant"),
+                "ready_to_finish": bool(session.get("ready_to_finish")),
+            }
+        )
+    st.session_state["sf_turn_history"] = rebuilt
+    st.session_state["sf_current_tier"] = int(session.get("current_tier") or 1)
+    st.session_state["sf_tier3_triggered"] = bool(session.get("tier3_triggered"))
+    st.session_state["sf_tier3_reason"] = session.get("tier3_reason")
+    st.session_state["sf_ready_to_finish"] = bool(session.get("ready_to_finish"))
+    active_variant = session.get("active_variant")
+    st.session_state["sf_active_variant"] = active_variant
+    if active_variant:
+        st.session_state["sf_active_question_latex"] = active_variant.get("prompt_latex", "")
+
 
 def _submit_turn(client: SocraApiClient, answer_latex: str, reasoning: str, spinner: str) -> None:
     """Send the active tier's answer and record the outcome in one step.
@@ -687,12 +736,18 @@ def _submit_turn(client: SocraApiClient, answer_latex: str, reasoning: str, spin
     session_id = st.session_state["sf_session_id"]
     history: list[dict[str, Any]] = st.session_state["sf_turn_history"]
 
+    # Double-submit guard (UI layer): skip if this tier is already recorded locally.
+    if any(int(t["tier"]) == tier for t in history):
+        st.rerun()
+        return
+
     try:
         with st.spinner(spinner):
             resp = client.submit_answer(
                 session_id=session_id,
                 answer_latex=answer_latex.strip(),
                 reasoning_text=reasoning.strip(),
+                expected_tier=tier,
             )
             is_live_fallback = (
                 not client.get_runtime_status()["is_mock"]
@@ -723,6 +778,10 @@ def _submit_turn(client: SocraApiClient, answer_latex: str, reasoning: str, spin
                     "ready_to_finish": bool(resp.ready_to_finish),
                 }
             )
+    except DuplicateTurnError:
+        _sync_student_state_from_db(client, session_id)
+        st.rerun()
+        return
     except Exception as exc:
         st.error(sanitize_error_message(exc))
         return
@@ -834,8 +893,13 @@ def _render_reference_aside() -> None:
             if history:
                 st.divider()
                 st.html('<p class="sc-subhead">Câu đã trả lời</p>')
+            tier_counts = Counter(int(t["tier"]) for t in history)
+            seen_tier: Counter[int] = Counter()
             for turn in history:
-                with st.expander(f"Tầng {turn['tier']}, {turn['rubric_score']}/2 điểm"):
+                t_no = int(turn["tier"])
+                seen_tier[t_no] += 1
+                dup = f" (lượt {seen_tier[t_no]})" if tier_counts[t_no] > 1 else ""
+                with st.expander(f"Tầng {t_no}{dup}, {turn['rubric_score']}/2 điểm"):
                     _render_turn(turn, reveal=False)
 
 
@@ -1042,8 +1106,13 @@ def _render_stage_finished(client: SocraApiClient) -> None:
 
             if turns:
                 st.html("<h2>Xem lại từng câu</h2>")
+            tier_counts = Counter(int(t["tier"]) for t in turns)
+            seen_tier: Counter[int] = Counter()
             for turn in turns:
-                label = f"Tầng {turn['tier']}: {TIER_LABELS[turn['tier']].lower()}, {turn['rubric_score']}/2 điểm"
+                t_no = int(turn["tier"])
+                seen_tier[t_no] += 1
+                dup = f" (lượt {seen_tier[t_no]})" if tier_counts[t_no] > 1 else ""
+                label = f"Tầng {t_no}{dup}: {TIER_LABELS[t_no].lower()}, {turn['rubric_score']}/2 điểm"
                 with st.expander(label):
                     _render_turn(turn, reveal=True)
 

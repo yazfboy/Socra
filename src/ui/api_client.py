@@ -10,9 +10,12 @@ LLM/Vision APIs directly. All such operations pass through `SocraApiClient`.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import re
+import threading
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -36,6 +39,8 @@ from src.schemas import (
     OcrResult,
     StartSessionResponse,
     SubmitAnswerResponse,
+    VALID_SUBJECTS,
+    utc_now_iso,
 )
 
 load_dotenv()
@@ -43,6 +48,267 @@ load_dotenv()
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_UPLOADS_DIR = REPO_ROOT / "data" / "uploads"
 DEFAULT_SAMPLES_DIR = REPO_ROOT / "data" / "handwritten_samples"
+
+MAX_UPLOAD_FILE_BYTES = 2 * 1024 * 1024  # 2 MB safety cap for CSV/JSON uploads
+_CUSTOM_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,48}$")
+_CANONICAL_SUBJECT_TOPICS: dict[str, tuple[str, ...]] = {
+    "calculus": ("limit", "derivative", "integral"),
+    "algebra": ("determinant", "linear_system", "matrix", "rank", "vector_space"),
+}
+_SUBJECT_ALIASES: dict[str, str] = {
+    "calculus": "calculus",
+    "giai_tich": "calculus",
+    "giai_tich_1": "calculus",
+    "giải tích": "calculus",
+    "giải tích 1": "calculus",
+    "calc": "calculus",
+    "algebra": "algebra",
+    "dai_so": "algebra",
+    "đại số": "algebra",
+    "đại số tuyến tính": "algebra",
+    "dstt": "algebra",
+    "alg": "algebra",
+}
+_ITEM_TYPE_ALIASES: dict[str, str] = {
+    "mcq": "mcq",
+    "trac_nghiem": "mcq",
+    "trắc nghiệm": "mcq",
+    "multiple_choice": "mcq",
+    "true_false": "true_false",
+    "true/false": "true_false",
+    "tf": "true_false",
+    "t/f": "true_false",
+    "dung_sai": "true_false",
+    "đúng/sai": "true_false",
+    "đúng sai": "true_false",
+    "essay": "essay",
+    "tu_luan": "essay",
+    "tự luận": "essay",
+}
+
+_SESSION_LOCKS_GUARD = threading.Lock()
+_SESSION_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _get_session_lock(session_id: str) -> threading.Lock:
+    """Serialize concurrent submit_answer calls for the same session_id."""
+    with _SESSION_LOCKS_GUARD:
+        lock = _SESSION_LOCKS.get(session_id)
+        if lock is None:
+            lock = threading.Lock()
+            _SESSION_LOCKS[session_id] = lock
+        return lock
+
+
+class DuplicateTurnError(ValueError):
+    """Raised when a student double-submits a turn for a tier already recorded."""
+
+
+def _csv_sample_bytes(rows: list[dict[str, Any]]) -> bytes:
+    fieldnames = [
+        "question_type",
+        "subject",
+        "topic",
+        "difficulty",
+        "prompt_latex",
+        "option_a",
+        "option_b",
+        "option_c",
+        "option_d",
+        "correct_option",
+        "explanation",
+        "expected_answer_latex",
+        "expected_answer_sympy",
+        "check_type",
+        "subtopic",
+    ]
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=fieldnames)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({col: row.get(col, "") for col in fieldnames})
+    # UTF-8 with BOM so Microsoft Excel opens Vietnamese text cleanly
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def build_question_upload_templates(subject: Optional[str] = None) -> dict[str, bytes]:
+    """Generate ready-to-upload `.json` and `.csv` sample templates (MCQ, T/F, Essay)."""
+    calc_rows: list[dict[str, Any]] = [
+        {
+            "question_type": "mcq",
+            "subject": "calculus",
+            "topic": "limit",
+            "difficulty": "easy",
+            "prompt_latex": r"Tính giới hạn $\lim_{x \to 0} \frac{\sin(6x)}{x}$.",
+            "option_a": "$1$",
+            "option_b": "$6$",
+            "option_c": "$0$",
+            "option_d": r"$\frac{1}{6}$",
+            "correct_option": "B",
+            "explanation": r"Đặt $t = 6x \to 0$, suy ra kết quả bằng $6$.",
+            "expected_answer_latex": "",
+            "expected_answer_sympy": "",
+            "check_type": "",
+            "subtopic": "giới hạn lượng giác",
+        },
+        {
+            "question_type": "true_false",
+            "subject": "calculus",
+            "topic": "derivative",
+            "difficulty": "medium",
+            "prompt_latex": r"Hàm số $f(x) = x^{3}$ khả vi tại mọi điểm $x \in \mathbb{R}$.",
+            "option_a": "",
+            "option_b": "",
+            "option_c": "",
+            "option_d": "",
+            "correct_option": "True",
+            "explanation": r"Hàm đa thức khả vi trên toàn bộ $\mathbb{R}$.",
+            "expected_answer_latex": "",
+            "expected_answer_sympy": "",
+            "check_type": "",
+            "subtopic": "tính khả vi đa thức",
+        },
+        {
+            "question_type": "essay",
+            "subject": "calculus",
+            "topic": "integral",
+            "difficulty": "medium",
+            "prompt_latex": r"Tính tích phân xác định $\int_{0}^{2} 3x^{2}\,dx$.",
+            "option_a": "",
+            "option_b": "",
+            "option_c": "",
+            "option_d": "",
+            "correct_option": "",
+            "explanation": "",
+            "expected_answer_latex": "8",
+            "expected_answer_sympy": "8",
+            "check_type": "definite_integral",
+            "subtopic": "tích phân đa thức",
+        },
+    ]
+    alg_rows: list[dict[str, Any]] = [
+        {
+            "question_type": "mcq",
+            "subject": "algebra",
+            "topic": "determinant",
+            "difficulty": "easy",
+            "prompt_latex": r"Cho ma trận $A$ cấp $2$ có $\det(A) = 3$. Giá trị $\det(2A)$ là:",
+            "option_a": "$6$",
+            "option_b": "$12$",
+            "option_c": "$9$",
+            "option_d": "$3$",
+            "correct_option": "B",
+            "explanation": r"Ma trận cấp $2$: $\det(2A) = 2^{2}\det(A) = 4 \cdot 3 = 12$.",
+            "expected_answer_latex": "",
+            "expected_answer_sympy": "",
+            "check_type": "",
+            "subtopic": "định thức det(kA)",
+        },
+        {
+            "question_type": "true_false",
+            "subject": "algebra",
+            "topic": "matrix",
+            "difficulty": "medium",
+            "prompt_latex": r"Ma trận đơn vị $I_{n}$ luôn khả nghịch và có $I_{n}^{-1} = I_{n}$.",
+            "option_a": "",
+            "option_b": "",
+            "option_c": "",
+            "option_d": "",
+            "correct_option": "True",
+            "explanation": r"Vì $I_{n} \cdot I_{n} = I_{n}$ nên $I_{n}$ khả nghịch và tự nghịch đảo.",
+            "expected_answer_latex": "",
+            "expected_answer_sympy": "",
+            "check_type": "",
+            "subtopic": "ma trận đơn vị",
+        },
+        {
+            "question_type": "essay",
+            "subject": "algebra",
+            "topic": "determinant",
+            "difficulty": "medium",
+            "prompt_latex": r"Tính định thức của ma trận $A = \begin{pmatrix} 3 & 1 \\ 2 & 4 \end{pmatrix}$.",
+            "option_a": "",
+            "option_b": "",
+            "option_c": "",
+            "option_d": "",
+            "correct_option": "",
+            "explanation": "",
+            "expected_answer_latex": "10",
+            "expected_answer_sympy": "10",
+            "check_type": "value",
+            "subtopic": "định thức cấp 2",
+        },
+    ]
+
+    if subject == "calculus":
+        rows = calc_rows
+    elif subject == "algebra":
+        rows = alg_rows
+    else:
+        rows = [calc_rows[0], calc_rows[1], calc_rows[2], alg_rows[0], alg_rows[1], alg_rows[2]]
+
+    json_items: list[dict[str, Any]] = []
+    for r in rows:
+        if r["question_type"] == "mcq":
+            json_items.append(
+                {
+                    "question_type": "mcq",
+                    "subject": r["subject"],
+                    "topic": r["topic"],
+                    "subtopic": r["subtopic"],
+                    "difficulty": r["difficulty"],
+                    "prompt_latex": r["prompt_latex"],
+                    "options": [
+                        {"key": "A", "label": r["option_a"]},
+                        {"key": "B", "label": r["option_b"]},
+                        {"key": "C", "label": r["option_c"]},
+                        {"key": "D", "label": r["option_d"]},
+                    ],
+                    "correct_option": r["correct_option"],
+                    "explanation": r["explanation"],
+                }
+            )
+        elif r["question_type"] == "true_false":
+            json_items.append(
+                {
+                    "question_type": "true_false",
+                    "subject": r["subject"],
+                    "topic": r["topic"],
+                    "subtopic": r["subtopic"],
+                    "difficulty": r["difficulty"],
+                    "prompt_latex": r["prompt_latex"],
+                    "options": [
+                        {"key": "True", "label": "Đúng"},
+                        {"key": "False", "label": "Sai"},
+                    ],
+                    "correct_option": r["correct_option"],
+                    "explanation": r["explanation"],
+                }
+            )
+        else:
+            json_items.append(
+                {
+                    "question_type": "essay",
+                    "subject": r["subject"],
+                    "topic": r["topic"],
+                    "subtopic": r["subtopic"],
+                    "difficulty": r["difficulty"],
+                    "prompt_latex": r["prompt_latex"],
+                    "expected_answer_latex": r["expected_answer_latex"],
+                    "expected_answer_sympy": r["expected_answer_sympy"],
+                    "check_type": r["check_type"],
+                }
+            )
+
+    json_payload = {
+        "schema_version": "1.0.0",
+        "description": "Mẫu tải câu hỏi hàng loạt Socra LMS (question_id/problem_id tùy chọn — để trống để tự sinh mã).",
+        "items": json_items,
+    }
+    return {
+        "json": json.dumps(json_payload, ensure_ascii=False, indent=2).encode("utf-8"),
+        "csv": _csv_sample_bytes(rows),
+    }
 
 
 def _safe_filename(filename: str) -> str:
@@ -344,16 +610,43 @@ class SocraApiClient:
         reasoning_text: str = "",
         tier2_template_id: Optional[str] = None,
         tier3_template_id: Optional[str] = None,
+        expected_tier: Optional[int] = None,
     ) -> SubmitAnswerResponse:
-        """Submit student response for the active tier (Tier 1, 2, or 3)."""
-        return self._engine.submit_answer(
-            session_id=session_id,
-            answer_text=answer_text,
-            answer_latex=answer_latex,
-            reasoning_text=reasoning_text,
-            tier2_template_id=tier2_template_id,
-            tier3_template_id=tier3_template_id,
-        )
+        """Submit student response for the active tier (Tier 1, 2, or 3).
+
+        Serialized per `session_id` to prevent duplicate student turns at the
+        same tier when a user double-clicks the submit button.
+        """
+        lock = _get_session_lock(str(session_id))
+        with lock:
+            session = self.db.get_session(session_id)
+            if session is None:
+                raise ValueError(f"Session not found: {session_id!r}")
+            if session.get("ready_to_finish"):
+                raise DuplicateTurnError(
+                    f"Phiên {session_id!r} đã hoàn tất các lượt trả lời; bấm Xem kết quả."
+                )
+            current_tier = int(session["current_tier"])
+            if expected_tier is not None and current_tier != int(expected_tier):
+                raise DuplicateTurnError(
+                    f"Câu trả lời Tầng {expected_tier} của phiên {session_id!r} đã được ghi nhận."
+                )
+            existing_turns = self.db.get_turns(session_id)
+            if any(
+                t.get("role") == "student" and int(t.get("tier", 0)) == current_tier
+                for t in existing_turns
+            ):
+                raise DuplicateTurnError(
+                    f"Câu trả lời Tầng {current_tier} của phiên {session_id!r} đã được ghi nhận."
+                )
+            return self._engine.submit_answer(
+                session_id=session_id,
+                answer_text=answer_text,
+                answer_latex=answer_latex,
+                reasoning_text=reasoning_text,
+                tier2_template_id=tier2_template_id,
+                tier3_template_id=tier3_template_id,
+            )
 
     def finish_session(self, session_id: str) -> FinishSessionResponse:
         """Finalize session, compute final 3-level understanding label, and persist.
@@ -582,6 +875,785 @@ class SocraApiClient:
         if actor is not None:
             require_role(actor, "teacher")
         return self.db.clear_teacher_decision(session_id=session_id)
+
+    # ------------------------------------------------------------------
+    # Teacher Bulk Question Upload (.json / .csv) — Shared or Class Bank
+    # ------------------------------------------------------------------
+
+    def get_question_upload_templates(self, subject: Optional[str] = None) -> dict[str, bytes]:
+        """Return UTF-8 JSON and UTF-8-BOM CSV sample templates for teacher upload."""
+        return build_question_upload_templates(subject=subject)
+
+    def _default_essay_rubric(self, pid: str, topic: str) -> dict[str, Any]:
+        return {
+            "scale": [0, 2],
+            "criteria": [
+                {
+                    "criterion_id": f"{pid}_R1",
+                    "tier1_question": (
+                        "Em hãy giải thích cơ sở toán học, điều kiện áp dụng và các bước biến đổi chính "
+                        "để đi tới đáp số của bài toán này."
+                    ),
+                    "score_2": "Giải thích đúng bản chất toán học, nêu đầy đủ điều kiện áp dụng và biến đổi chính xác.",
+                    "score_1": "Nêu được hướng làm nhưng thiếu điều kiện áp dụng hoặc lập luận chưa chặt chẽ.",
+                    "score_0": "Không giải thích được hoặc dùng tính chất toán học sai.",
+                    "keywords": [topic, "điều kiện", "biến đổi", "bản chất"],
+                }
+            ],
+        }
+
+    def _default_essay_variants(
+        self,
+        pid: str,
+        prompt_latex: str,
+        expected_latex: str,
+        safe_sympy: str,
+        check_type: str,
+    ) -> list[dict[str, Any]]:
+        return [
+            {
+                "template_id": f"{pid}_V1",
+                "tier": 2,
+                "change_type": "doi_tham_so",
+                "prompt_template_latex": (
+                    f"Kiểm chứng lại kết quả và nêu rõ bước biến đổi tương đương cho bài toán: {prompt_latex}"
+                ),
+                "params": {},
+                "constraints": [],
+                "answer_template_latex": expected_latex,
+                "answer_template_sympy": safe_sympy,
+                "check_type": check_type,
+            },
+            {
+                "template_id": f"{pid}_V2",
+                "tier": 3,
+                "change_type": "xet_truong_hop_suy_bien",
+                "prompt_template_latex": (
+                    f"Đào sâu điều kiện áp dụng: hãy xác nhận lại đáp số chính xác và chỉ rõ giả thiết nào "
+                    f"không được bỏ qua trong bài toán: {prompt_latex}"
+                ),
+                "params": {},
+                "constraints": [],
+                "answer_template_latex": expected_latex,
+                "answer_template_sympy": safe_sympy,
+                "check_type": check_type,
+            },
+        ]
+
+    def _existing_question_ids(self) -> tuple[set[str], set[str]]:
+        with self.db.connect() as conn:
+            obj_ids = {
+                str(r["question_id"])
+                for r in conn.execute("SELECT question_id FROM objective_questions").fetchall()
+            }
+            prob_ids = {
+                str(r["problem_id"])
+                for r in conn.execute("SELECT problem_id FROM problems").fetchall()
+            }
+        return obj_ids, prob_ids
+
+    def _extract_raw_upload_rows(
+        self,
+        file_bytes: bytes,
+        filename: str,
+    ) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
+        """Decode raw `.json` or `.csv` upload bytes into `(row_label, raw_dict)` pairs."""
+        ext = Path(filename or "").suffix.lower()
+        if ext not in (".json", ".csv"):
+            raise ValueError(
+                f"Định dạng file '{ext or 'không rõ'}' chưa được hỗ trợ. Vui lòng dùng file .json hoặc .csv."
+            )
+        if not file_bytes:
+            raise ValueError("File tải lên đang rỗng (0 byte).")
+        if len(file_bytes) > MAX_UPLOAD_FILE_BYTES:
+            raise ValueError("Dung lượng file vượt quá giới hạn 2 MB.")
+        try:
+            text = file_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError(
+                "Không đọc được bảng mã file. Vui lòng lưu file theo chuẩn UTF-8 (CSV UTF-8 hoặc JSON UTF-8)."
+            ) from exc
+
+        if not text.strip():
+            raise ValueError("File tải lên không chứa dữ liệu.")
+
+        if ext == ".json":
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"Cú pháp JSON không hợp lệ (dòng {exc.lineno}, cột {exc.colno}): {exc.msg}."
+                ) from exc
+
+            entries: list[tuple[str, dict[str, Any]]] = []
+            if isinstance(parsed, list):
+                raw_list = parsed
+                for i, obj in enumerate(raw_list, start=1):
+                    if not isinstance(obj, dict):
+                        entries.append((f"Mục #{i}", {"__invalid_entry__": f"Phần tử phải là object JSON, nhận được {type(obj).__name__}."}))
+                    else:
+                        entries.append((f"Mục #{i}", obj))
+            elif isinstance(parsed, dict):
+                collected = False
+                for key_name, default_type in (("items", ""), ("questions", ""), ("problems", "essay")):
+                    bucket = parsed.get(key_name)
+                    if bucket is None:
+                        continue
+                    collected = True
+                    if not isinstance(bucket, list):
+                        raise ValueError(f"Trường '{key_name}' trong file JSON phải là một mảng danh sách [...].")
+                    for i, obj in enumerate(bucket, start=1):
+                        label = f"{key_name}[{i}]"
+                        if not isinstance(obj, dict):
+                            entries.append((label, {"__invalid_entry__": f"Phần tử phải là object JSON, nhận được {type(obj).__name__}."}))
+                        else:
+                            copied = dict(obj)
+                            if default_type and not (copied.get("item_type") or copied.get("question_type")):
+                                copied["question_type"] = default_type
+                            entries.append((label, copied))
+                if not collected:
+                    raise ValueError(
+                        "File JSON phải là danh sách [...] hoặc có trường 'items', 'questions' hoặc 'problems'."
+                    )
+            else:
+                raise ValueError("Gốc của file JSON phải là danh sách [...] hoặc object {...}.")
+
+            if not entries:
+                raise ValueError("File JSON không có câu hỏi nào.")
+            return "json", entries
+
+        # CSV parsing
+        sample_head = text.splitlines()[0] if text.splitlines() else ""
+        delimiter = ";" if (";" in sample_head and "," not in sample_head) else ","
+        reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
+        if not reader.fieldnames:
+            raise ValueError("File CSV thiếu dòng tiêu đề cột (header).")
+        clean_headers = {str(h or "").strip().lower() for h in reader.fieldnames if str(h or "").strip()}
+        if not clean_headers.intersection({"subject", "topic", "prompt_latex", "prompt"}):
+            raise ValueError(
+                "Tiêu đề cột CSV không đúng mẫu (thiếu các cột cơ bản như 'subject', 'topic', 'prompt_latex'). "
+                "Hãy tải file mẫu CSV để xem cấu trúc chuẩn."
+            )
+        entries = []
+        for line_no, row in enumerate(reader, start=2):
+            norm_row: dict[str, Any] = {}
+            for k, v in row.items():
+                if k is None:
+                    continue
+                norm_row[str(k).strip().lower()] = str(v).strip() if v is not None else ""
+            # Ignore completely blank trailing rows
+            if not any(val for val in norm_row.values()):
+                continue
+            entries.append((f"Dòng {line_no}", norm_row))
+        if not entries:
+            raise ValueError("File CSV chỉ có dòng tiêu đề, chưa có dòng câu hỏi nào.")
+        return "csv", entries
+
+    def _validate_upload_row(
+        self,
+        raw: dict[str, Any],
+        row_label: str,
+        *,
+        scope: str,
+        class_info: Optional[dict[str, Any]],
+        existing_obj_ids: set[str],
+        existing_prob_ids: set[str],
+        seen_ids: set[str],
+    ) -> tuple[Optional[dict[str, Any]], list[dict[str, str]]]:
+        from src.core.exam_engine import (
+            VALID_CHECK_TYPES,
+            VALID_DIFFICULTIES,
+            _derive_safe_sympy_expr,
+            _normalize_objective_options,
+            _normalize_option_key,
+        )
+
+        errors: list[dict[str, str]] = []
+
+        def fail(field: str, msg: str) -> None:
+            errors.append({"row": row_label, "field": field, "error": msg})
+
+        if "__invalid_entry__" in raw:
+            fail("json", str(raw["__invalid_entry__"]))
+            return None, errors
+
+        # 1. Item type
+        raw_type = str(raw.get("item_type") or raw.get("question_type") or raw.get("type") or "").strip().lower()
+        if not raw_type:
+            if str(raw.get("expected_answer_latex") or "").strip():
+                item_type = "essay"
+            elif raw.get("options") or str(raw.get("option_a") or "").strip():
+                item_type = "mcq"
+            else:
+                item_type = ""
+        else:
+            item_type = _ITEM_TYPE_ALIASES.get(raw_type, "")
+
+        if item_type not in ("mcq", "true_false", "essay"):
+            fail(
+                "question_type",
+                f"Loại câu hỏi '{raw_type or '(trống)'}' không hợp lệ (chấp nhận: mcq, true_false, essay).",
+            )
+
+        # 2. Subject
+        raw_subj = str(raw.get("subject") or "").strip()
+        subj_key = _SUBJECT_ALIASES.get(raw_subj.lower(), "")
+        if not subj_key and scope == "class" and class_info is not None:
+            subj_key = str(class_info["subject"])
+        if subj_key not in VALID_SUBJECTS:
+            fail(
+                "subject",
+                f"Môn học '{raw_subj or '(trống)'}' không hợp lệ (chấp nhận: calculus, algebra).",
+            )
+        elif scope == "class" and class_info is not None and subj_key != str(class_info["subject"]):
+            fail(
+                "subject",
+                f"Môn '{subj_key}' không khớp với môn '{class_info['subject']}' của lớp {class_info['class_code']}.",
+            )
+
+        # 3. Topic
+        topic = str(raw.get("topic") or "").strip().lower()
+        allowed_topics = _CANONICAL_SUBJECT_TOPICS.get(subj_key, ())
+        if not topic:
+            fail("topic", "Chuyên đề (topic) không được để trống.")
+        elif allowed_topics and topic not in allowed_topics:
+            fail(
+                "topic",
+                f"Chuyên đề '{topic}' không thuộc môn '{subj_key}' (hợp lệ: {', '.join(allowed_topics)}).",
+            )
+
+        # 4. Difficulty
+        raw_diff = str(raw.get("difficulty") or "medium").strip().lower() or "medium"
+        if raw_diff not in VALID_DIFFICULTIES:
+            fail(
+                "difficulty",
+                f"Độ khó '{raw_diff}' không hợp lệ (chấp nhận: easy, medium, hard).",
+            )
+
+        # 5. Prompt
+        prompt_latex = str(raw.get("prompt_latex") or raw.get("prompt") or "").strip()
+        if not prompt_latex:
+            fail("prompt_latex", "Nội dung câu hỏi (prompt_latex) không được để trống.")
+
+        # 6. Optional custom ID (never overwrite existing items!)
+        custom_id = str(
+            raw.get("problem_id")
+            or raw.get("question_id")
+            or raw.get("custom_id")
+            or raw.get("id")
+            or ""
+        ).strip()
+        if custom_id:
+            if not _CUSTOM_ID_RE.match(custom_id):
+                fail(
+                    "id",
+                    f"Mã '{custom_id}' không hợp lệ (3–48 ký tự gồm chữ, số, '_', '-').",
+                )
+            elif custom_id in seen_ids:
+                fail("id", f"Mã '{custom_id}' bị trùng ngay trong file tải lên.")
+            elif item_type == "essay" and custom_id in existing_prob_ids:
+                fail("id", f"Mã đề tự luận '{custom_id}' đã tồn tại trong cơ sở dữ liệu.")
+            elif item_type in ("mcq", "true_false") and custom_id in existing_obj_ids:
+                fail("id", f"Mã câu hỏi '{custom_id}' đã tồn tại trong cơ sở dữ liệu.")
+
+        subtopic = str(raw.get("subtopic") or "").strip()
+        explanation = str(raw.get("explanation") or "").strip()
+
+        if item_type == "mcq":
+            raw_opts = raw.get("options")
+            if isinstance(raw_opts, list) and raw_opts:
+                candidate_opts = raw_opts
+            else:
+                candidate_opts = []
+                for letter in ("a", "b", "c", "d", "e", "f"):
+                    val = str(raw.get(f"option_{letter}") or "").strip()
+                    if val:
+                        candidate_opts.append({"key": letter.upper(), "label": val})
+            try:
+                norm_options = _normalize_objective_options("mcq", candidate_opts)
+            except Exception as exc:
+                fail("options", str(exc))
+                norm_options = []
+            raw_correct = str(raw.get("correct_option") or raw.get("answer") or "").strip()
+            norm_correct = _normalize_option_key("mcq", raw_correct)
+            valid_keys = {o["key"] for o in norm_options}
+            if not raw_correct:
+                fail("correct_option", "Thiếu đáp án đúng (correct_option) cho câu trắc nghiệm.")
+            elif valid_keys and norm_correct not in valid_keys:
+                fail(
+                    "correct_option",
+                    f"Đáp án đúng '{raw_correct}' không khớp tập lựa chọn {sorted(valid_keys)}.",
+                )
+            if errors:
+                return None, errors
+            if custom_id:
+                seen_ids.add(custom_id)
+            return (
+                {
+                    "row": row_label,
+                    "item_type": "mcq",
+                    "custom_id": custom_id,
+                    "subject": subj_key,
+                    "topic": topic,
+                    "subtopic": subtopic,
+                    "difficulty": raw_diff,
+                    "prompt_latex": prompt_latex,
+                    "options": norm_options,
+                    "correct_option": norm_correct,
+                    "explanation": explanation,
+                },
+                [],
+            )
+
+        if item_type == "true_false":
+            raw_opts = raw.get("options")
+            try:
+                norm_options = _normalize_objective_options(
+                    "true_false", raw_opts if isinstance(raw_opts, list) else []
+                )
+            except Exception as exc:
+                fail("options", str(exc))
+                norm_options = [
+                    {"key": "True", "label": "Đúng"},
+                    {"key": "False", "label": "Sai"},
+                ]
+            raw_correct = str(raw.get("correct_option") or raw.get("answer") or "").strip()
+            norm_correct = _normalize_option_key("true_false", raw_correct)
+            if not raw_correct or norm_correct not in ("True", "False"):
+                fail(
+                    "correct_option",
+                    f"Đáp án Đúng/Sai '{raw_correct or '(trống)'}' không hợp lệ (chấp nhận: True/False/Đúng/Sai).",
+                )
+            if errors:
+                return None, errors
+            if custom_id:
+                seen_ids.add(custom_id)
+            return (
+                {
+                    "row": row_label,
+                    "item_type": "true_false",
+                    "custom_id": custom_id,
+                    "subject": subj_key,
+                    "topic": topic,
+                    "subtopic": subtopic,
+                    "difficulty": raw_diff,
+                    "prompt_latex": prompt_latex,
+                    "options": norm_options,
+                    "correct_option": norm_correct,
+                    "explanation": explanation,
+                },
+                [],
+            )
+
+        if item_type == "essay":
+            expected_latex = str(raw.get("expected_answer_latex") or raw.get("answer") or "").strip()
+            expected_sympy = str(raw.get("expected_answer_sympy") or "").strip()
+            check_type = str(raw.get("check_type") or "value").strip() or "value"
+            if check_type not in VALID_CHECK_TYPES:
+                fail(
+                    "check_type",
+                    f"Kiểu chấm SymPy '{check_type}' không hợp lệ (hợp lệ: {', '.join(VALID_CHECK_TYPES)}).",
+                )
+            if not expected_latex:
+                fail("expected_answer_latex", "Thiếu đáp án chuẩn LaTeX cho đề tự luận.")
+            safe_sympy = ""
+            if expected_latex and check_type in VALID_CHECK_TYPES:
+                try:
+                    safe_sympy = _derive_safe_sympy_expr(
+                        expected_latex, expected_sympy, check_type=check_type
+                    )
+                except Exception as exc:
+                    fail("expected_answer_latex", str(exc))
+            rubric = raw.get("rubric") if isinstance(raw.get("rubric"), dict) else None
+            variant_templates = (
+                raw.get("variant_templates") if isinstance(raw.get("variant_templates"), list) else None
+            )
+            if errors:
+                return None, errors
+            if custom_id:
+                seen_ids.add(custom_id)
+            return (
+                {
+                    "row": row_label,
+                    "item_type": "essay",
+                    "custom_id": custom_id,
+                    "subject": subj_key,
+                    "topic": topic,
+                    "subtopic": subtopic,
+                    "difficulty": raw_diff,
+                    "prompt_latex": prompt_latex,
+                    "expected_answer_latex": expected_latex,
+                    "expected_answer_sympy": safe_sympy,
+                    "check_type": check_type,
+                    "rubric": rubric,
+                    "variant_templates": variant_templates,
+                },
+                [],
+            )
+
+        return None, errors
+
+    def preview_question_upload(
+        self,
+        file_bytes: bytes,
+        filename: str,
+        scope: str = "class",
+        class_id: Optional[str] = None,
+        actor: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Teacher-only: parse and row-validate a `.json` or `.csv` question upload without writing DB."""
+        require_role(actor, "teacher")
+        if self.exams is None:
+            raise RuntimeError("Phân hệ Kho đề & Bài thi hỗn hợp hiện chưa sẵn sàng.")
+        clean_scope = (scope or "").strip()
+        if clean_scope not in ("shared", "class"):
+            raise ValueError(f"Phạm vi kho đề không hợp lệ: {scope!r}")
+
+        class_info: Optional[dict[str, Any]] = None
+        if clean_scope == "class":
+            if not class_id:
+                return {
+                    "ok": False,
+                    "fatal_error": "Vui lòng chọn lớp học phần đích trước khi kiểm tra file tải lên.",
+                    "filename": filename,
+                    "file_format": Path(filename or "").suffix.lower().lstrip("."),
+                    "scope": clean_scope,
+                    "class_id": None,
+                    "total_rows": 0,
+                    "valid_items": [],
+                    "errors": [],
+                    "counts": {"mcq": 0, "true_false": 0, "essay": 0},
+                }
+            class_info = self.db.get_class(class_id)
+            if class_info is None:
+                return {
+                    "ok": False,
+                    "fatal_error": f"Không tìm thấy lớp học phần: {class_id!r}",
+                    "filename": filename,
+                    "file_format": Path(filename or "").suffix.lower().lstrip("."),
+                    "scope": clean_scope,
+                    "class_id": class_id,
+                    "total_rows": 0,
+                    "valid_items": [],
+                    "errors": [],
+                    "counts": {"mcq": 0, "true_false": 0, "essay": 0},
+                }
+
+        try:
+            file_format, raw_entries = self._extract_raw_upload_rows(file_bytes, filename)
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "fatal_error": str(exc),
+                "filename": filename,
+                "file_format": Path(filename or "").suffix.lower().lstrip("."),
+                "scope": clean_scope,
+                "class_id": class_info["class_id"] if class_info else None,
+                "total_rows": 0,
+                "valid_items": [],
+                "errors": [],
+                "counts": {"mcq": 0, "true_false": 0, "essay": 0},
+            }
+
+        existing_obj_ids, existing_prob_ids = self._existing_question_ids()
+        seen_ids: set[str] = set()
+        valid_items: list[dict[str, Any]] = []
+        errors: list[dict[str, str]] = []
+        counts = {"mcq": 0, "true_false": 0, "essay": 0}
+
+        for row_label, raw_row in raw_entries:
+            parsed_item, row_errors = self._validate_upload_row(
+                raw_row,
+                row_label,
+                scope=clean_scope,
+                class_info=class_info,
+                existing_obj_ids=existing_obj_ids,
+                existing_prob_ids=existing_prob_ids,
+                seen_ids=seen_ids,
+            )
+            if row_errors:
+                errors.extend(row_errors)
+            elif parsed_item is not None:
+                valid_items.append(parsed_item)
+                counts[parsed_item["item_type"]] += 1
+
+        return {
+            "ok": bool(valid_items) and not errors,
+            "fatal_error": "",
+            "filename": filename,
+            "file_format": file_format,
+            "scope": clean_scope,
+            "class_id": class_info["class_id"] if class_info else None,
+            "total_rows": len(raw_entries),
+            "valid_items": valid_items,
+            "errors": errors,
+            "counts": counts,
+        }
+
+    def import_questions(
+        self,
+        items: list[dict[str, Any]],
+        scope: str = "class",
+        class_id: Optional[str] = None,
+        actor: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Teacher-only: re-validate and persist bulk-uploaded questions into class or shared bank."""
+        teacher = require_role(actor, "teacher")
+        if self.exams is None:
+            raise RuntimeError("Phân hệ Kho đề & Bài thi hỗn hợp hiện chưa sẵn sàng.")
+        clean_scope = (scope or "").strip()
+        if clean_scope not in ("shared", "class"):
+            raise ValueError(f"Phạm vi kho đề không hợp lệ: {scope!r}")
+        if not items:
+            raise ValueError("Không có câu hỏi hợp lệ nào để nạp vào kho đề.")
+
+        class_info: Optional[dict[str, Any]] = None
+        if clean_scope == "class":
+            if not class_id:
+                raise ValueError("Vui lòng chọn lớp học phần khi nạp vào kho đề riêng.")
+            class_info = self.db.get_class(class_id)
+            if class_info is None:
+                raise ValueError(f"Không tìm thấy lớp học phần: {class_id!r}")
+
+        existing_obj_ids, existing_prob_ids = self._existing_question_ids()
+        seen_ids: set[str] = set()
+        validated: list[dict[str, Any]] = []
+        for idx, raw_item in enumerate(items, start=1):
+            label = str(raw_item.get("row") or f"Mục #{idx}")
+            parsed_item, row_errors = self._validate_upload_row(
+                raw_item,
+                label,
+                scope=clean_scope,
+                class_info=class_info,
+                existing_obj_ids=existing_obj_ids,
+                existing_prob_ids=existing_prob_ids,
+                seen_ids=seen_ids,
+            )
+            if row_errors:
+                first = row_errors[0]
+                raise ValueError(f"{first['row']} ({first['field']}): {first['error']}")
+            if parsed_item is not None:
+                validated.append(parsed_item)
+
+        created_ids: list[str] = []
+        counts = {"mcq": 0, "true_false": 0, "essay": 0}
+        now = utc_now_iso()
+        teacher_uid = str(teacher["user_id"])
+
+        for item in validated:
+            itype = item["item_type"]
+            custom_id = str(item.get("custom_id") or "").strip()
+
+            if clean_scope == "class":
+                target_cid = str(class_info["class_id"])  # type: ignore[index]
+                if itype in ("mcq", "true_false"):
+                    if not custom_id:
+                        rec = self.exams.create_class_objective_question(
+                            actor=teacher,
+                            class_id=target_cid,
+                            subject=item["subject"],
+                            topic=item["topic"],
+                            question_type=itype,
+                            prompt_latex=item["prompt_latex"],
+                            options=item["options"],
+                            correct_option=item["correct_option"],
+                            explanation=item["explanation"],
+                            difficulty=item["difficulty"],
+                            subtopic=item["subtopic"],
+                        )
+                        created_ids.append(str(rec["question_id"]))
+                    else:
+                        with self.db.connect() as conn:
+                            conn.execute(
+                                """
+                                INSERT INTO objective_questions (
+                                    question_id, subject, topic, subtopic, difficulty, question_type,
+                                    prompt_latex, options_json, correct_option, explanation,
+                                    scope, class_id, created_by, created_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'class', ?, ?, ?)
+                                """,
+                                (
+                                    custom_id,
+                                    item["subject"],
+                                    item["topic"],
+                                    item["subtopic"],
+                                    item["difficulty"],
+                                    itype,
+                                    item["prompt_latex"],
+                                    json.dumps(item["options"], ensure_ascii=False),
+                                    item["correct_option"],
+                                    item["explanation"],
+                                    target_cid,
+                                    teacher_uid,
+                                    now,
+                                ),
+                            )
+                        created_ids.append(custom_id)
+                else:
+                    if not custom_id:
+                        rec = self.exams.create_class_essay_problem(
+                            actor=teacher,
+                            class_id=target_cid,
+                            subject=item["subject"],
+                            topic=item["topic"],
+                            prompt_latex=item["prompt_latex"],
+                            expected_answer_latex=item["expected_answer_latex"],
+                            check_type=item["check_type"],
+                            difficulty=item["difficulty"],
+                            expected_answer_sympy=item["expected_answer_sympy"],
+                            rubric=item["rubric"],
+                            variant_templates=item["variant_templates"],
+                            subtopic=item["subtopic"],
+                        )
+                        created_ids.append(str(rec["problem_id"]))
+                    else:
+                        rubric = item["rubric"] or self._default_essay_rubric(custom_id, item["topic"])
+                        variants = item["variant_templates"] or self._default_essay_variants(
+                            custom_id,
+                            item["prompt_latex"],
+                            item["expected_answer_latex"],
+                            item["expected_answer_sympy"],
+                            item["check_type"],
+                        )
+                        with self.db.connect() as conn:
+                            conn.execute(
+                                """
+                                INSERT INTO problems (
+                                    problem_id, subject, topic, subtopic, difficulty,
+                                    prompt_latex, expected_answer_latex, expected_answer_sympy,
+                                    check_type, solution_steps_json, rubric_json,
+                                    variant_templates_json, is_mandatory, scope, class_id, created_by, created_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, 'class', ?, ?, ?)
+                                """,
+                                (
+                                    custom_id,
+                                    item["subject"],
+                                    item["topic"],
+                                    item["subtopic"],
+                                    item["difficulty"],
+                                    item["prompt_latex"],
+                                    item["expected_answer_latex"],
+                                    item["expected_answer_sympy"],
+                                    item["check_type"],
+                                    json.dumps(rubric, ensure_ascii=False),
+                                    json.dumps(variants, ensure_ascii=False),
+                                    target_cid,
+                                    teacher_uid,
+                                    now,
+                                ),
+                            )
+                        created_ids.append(custom_id)
+            else:
+                # Shared bank (scope='shared', class_id=NULL)
+                if itype in ("mcq", "true_false"):
+                    qid = custom_id or f"OBJ_SHD_{uuid.uuid4().hex[:8].upper()}"
+                    with self.db.connect() as conn:
+                        conn.execute(
+                            """
+                            INSERT INTO objective_questions (
+                                question_id, subject, topic, subtopic, difficulty, question_type,
+                                prompt_latex, options_json, correct_option, explanation,
+                                scope, class_id, created_by, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'shared', NULL, ?, ?)
+                            """,
+                            (
+                                qid,
+                                item["subject"],
+                                item["topic"],
+                                item["subtopic"],
+                                item["difficulty"],
+                                itype,
+                                item["prompt_latex"],
+                                json.dumps(item["options"], ensure_ascii=False),
+                                item["correct_option"],
+                                item["explanation"],
+                                teacher_uid,
+                                now,
+                            ),
+                        )
+                    created_ids.append(qid)
+                else:
+                    pid = custom_id or f"PROB_SHD_{uuid.uuid4().hex[:8].upper()}"
+                    rubric = item["rubric"] or self._default_essay_rubric(pid, item["topic"])
+                    variants = item["variant_templates"] or self._default_essay_variants(
+                        pid,
+                        item["prompt_latex"],
+                        item["expected_answer_latex"],
+                        item["expected_answer_sympy"],
+                        item["check_type"],
+                    )
+                    with self.db.connect() as conn:
+                        conn.execute(
+                            """
+                            INSERT INTO problems (
+                                problem_id, subject, topic, subtopic, difficulty,
+                                prompt_latex, expected_answer_latex, expected_answer_sympy,
+                                check_type, solution_steps_json, rubric_json,
+                                variant_templates_json, is_mandatory, scope, class_id, created_by, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, 'shared', NULL, ?, ?)
+                            """,
+                            (
+                                pid,
+                                item["subject"],
+                                item["topic"],
+                                item["subtopic"],
+                                item["difficulty"],
+                                item["prompt_latex"],
+                                item["expected_answer_latex"],
+                                item["expected_answer_sympy"],
+                                item["check_type"],
+                                json.dumps(rubric, ensure_ascii=False),
+                                json.dumps(variants, ensure_ascii=False),
+                                teacher_uid,
+                                now,
+                            ),
+                        )
+                    created_ids.append(pid)
+
+            counts[itype] += 1
+
+        return {
+            "imported_count": len(created_ids),
+            "created_ids": created_ids,
+            "counts": counts,
+            "scope": clean_scope,
+            "class_id": class_info["class_id"] if class_info else None,
+            "class_code": class_info["class_code"] if class_info else None,
+        }
+
+    def upload_questions_from_file(
+        self,
+        file_bytes: bytes,
+        filename: str,
+        scope: str = "class",
+        class_id: Optional[str] = None,
+        actor: Optional[dict[str, Any]] = None,
+        skip_invalid: bool = False,
+    ) -> dict[str, Any]:
+        """Teacher-only convenience helper: validate then import a `.json` / `.csv` question file."""
+        preview = self.preview_question_upload(
+            file_bytes=file_bytes,
+            filename=filename,
+            scope=scope,
+            class_id=class_id,
+            actor=actor,
+        )
+        if preview["fatal_error"]:
+            raise ValueError(preview["fatal_error"])
+        if preview["errors"] and not skip_invalid:
+            first = preview["errors"][0]
+            raise ValueError(f"{first['row']} ({first['field']}): {first['error']}")
+        if not preview["valid_items"]:
+            raise ValueError("File không có câu hỏi hợp lệ nào để nạp.")
+        result = self.import_questions(
+            items=preview["valid_items"],
+            scope=scope,
+            class_id=class_id,
+            actor=actor,
+        )
+        result["skipped_error_count"] = len(preview["errors"])
+        result["errors"] = preview["errors"]
+        return result
 
     # ------------------------------------------------------------------
     # Teacher Dashboard Read Queries (via Goi 4 Database API only)

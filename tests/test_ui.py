@@ -560,3 +560,454 @@ def test_teacher_dashboard_add_student_pin_question_and_final_grade_decision(
     assert at.dataframe[0].value.iloc[0]["Mức độ"] == "Chưa chắc"
     assert "8.5/10 ✓" == at.dataframe[0].value.iloc[0]["Điểm"]
     assert any("Giảng viên đã chốt" in h.value for h in at.html)
+
+
+# ---------------------------------------------------------------------------
+# 5. G7-HOTFIX Regression & Teacher Bulk Question Upload Tests
+# ---------------------------------------------------------------------------
+
+def test_teacher_dashboard_renders_duplicate_tier_turns_without_key_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """AC1 regression: sessions with 2+ student turns at the same tier must never crash."""
+    db_path = tmp_path / "dup_turns.db"
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(db_path))
+
+    client = SocraApiClient(db_path=db_path, llm_provider="mock", variant_seed=42)
+    s = client.start_session(
+        user_id="SV2024_An",
+        problem_id="CALC_01",
+        subject="calculus",
+        submitted_answer_latex="1",
+    )
+    r1 = client.submit_answer(
+        s.session_id,
+        reasoning_text="Dạng vô định 0/0, tử mẫu khả vi gần 0, đạo hàm mẫu khác 0.",
+    )
+    # Simulate legacy/race-condition duplicate student turns at Tier 1 and Tier 2
+    client.db.add_turn(
+        {
+            "session_id": s.session_id,
+            "turn_no": 91,
+            "tier": 1,
+            "role": "student",
+            "prompt_text": s.tier1_question,
+            "student_reasoning": "Lượt gửi trùng Tầng 1 từ bấm đúp.",
+            "rubric_score": 2,
+            "reasoning_valid": True,
+            "llm_feedback": "Lượt trùng Tầng 1.",
+        }
+    )
+    client.submit_answer(
+        s.session_id,
+        answer_latex=r1.next_variant.expected_answer_latex,
+        reasoning_text="Áp dụng quy tắc L'Hôpital hợp lệ.",
+    )
+    client.db.add_turn(
+        {
+            "session_id": s.session_id,
+            "turn_no": 92,
+            "tier": 2,
+            "role": "student",
+            "prompt_text": r1.next_variant.prompt_latex,
+            "variant_id": r1.next_variant.template_id,
+            "student_answer_latex": r1.next_variant.expected_answer_latex,
+            "expected_answer_latex": r1.next_variant.expected_answer_latex,
+            "student_reasoning": "Lượt gửi trùng Tầng 2 từ bấm đúp.",
+            "sympy_status": "correct",
+            "rubric_score": 2,
+            "reasoning_valid": True,
+            "llm_feedback": "Lượt trùng Tầng 2.",
+        }
+    )
+    client.finish_session(s.session_id)
+
+    at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    assert not at.exception
+    _login_ui(at, "gv_demo")
+    assert not at.exception
+    rendered_html = "\n".join(h.value for h in at.html)
+    assert "Tầng 1" in rendered_html
+    assert "Tầng 2" in rendered_html
+    assert "Lượt #1" in rendered_html
+    assert "Lượt #2" in rendered_html
+
+    # Also verify theme.css selector prefix `sc_turn_` is preserved on every container key
+    source = (UI_DIR / "pages" / "teacher_dashboard.py").read_text(encoding="utf-8")
+    assert 'key=f"sc_turn_{tier}_{key_suffix}"' in source
+    assert 'f"sc_read_turn_{tier}_{key_suffix}"' in source
+
+
+def test_ocr_confirm_duplicate_step_numbers_render_without_key_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """AC1 regression: OCR output returning duplicate step_no must not trigger DuplicateElementKey."""
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(tmp_path / "dup_ocr_steps.db"))
+
+    at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    _login_ui(at, "sv_an")
+    at.session_state["sf_problem_id"] = "CALC_01"
+    at.session_state["sf_subject"] = "calculus"
+    at.session_state["sf_ocr_result"] = {
+        "steps": [
+            {"step_no": 1, "text": "Nhận diện dạng vô định", "latex": r"\frac{0}{0}", "confidence": 0.92},
+            {"step_no": 1, "text": "Áp dụng L'Hôpital", "latex": r"\lim_{x\to 0} e^x", "confidence": 0.78},
+            {"step_no": "?", "text": "Kết luận", "latex": "1", "confidence": 0.90},
+            {"step_no": "?", "text": "Kiểm tra lại", "latex": "1", "confidence": 0.88},
+        ],
+        "final_answer_latex": "1",
+        "needs_manual_confirm": True,
+        "sympy_unparseable": False,
+        "error_flags": ["LOW_CONFIDENCE"],
+        "subject": "calculus",
+        "meta": {},
+    }
+    at.session_state["sf_ocr_edit_latex"] = "1"
+    at.session_state["sf_stage"] = "ocr_confirm"
+    at.run()
+    assert not at.exception
+    rendered_html = "\n".join(h.value for h in at.html)
+    assert rendered_html.count("Bước 1") == 2
+    assert rendered_html.count("Bước ?") == 2
+
+
+def test_double_submit_guard_serial_and_concurrent_race(tmp_path: Path):
+    """Double-submit guard prevents duplicate student turns at the same tier."""
+    import threading
+    from src.ui.api_client import DuplicateTurnError
+
+    client = SocraApiClient(db_path=tmp_path / "race.db", llm_provider="mock", variant_seed=7)
+    s = client.start_session(
+        user_id="SV2024_An",
+        problem_id="CALC_01",
+        subject="calculus",
+        submitted_answer_latex="1",
+    )
+
+    # Serial duplicate click at Tier 1
+    client.submit_answer(
+        s.session_id,
+        reasoning_text="Dạng vô định 0/0, tử và mẫu khả vi gần 0.",
+        expected_tier=1,
+    )
+    with pytest.raises(DuplicateTurnError):
+        client.submit_answer(
+            s.session_id,
+            reasoning_text="Click đúp lần hai ở Tầng 1.",
+            expected_tier=1,
+        )
+    t1_students = [
+        t for t in client.db.get_turns(s.session_id) if t["role"] == "student" and t["tier"] == 1
+    ]
+    assert len(t1_students) == 1
+
+    # Concurrent 2-thread race at Tier 2
+    barrier = threading.Barrier(2)
+    outcomes: list[str] = []
+    outcomes_lock = threading.Lock()
+
+    def worker(ans: str) -> None:
+        barrier.wait()
+        try:
+            client.submit_answer(
+                s.session_id,
+                answer_latex=ans,
+                reasoning_text="Áp dụng quy tắc L'Hôpital.",
+                expected_tier=2,
+            )
+            with outcomes_lock:
+                outcomes.append("ok")
+        except DuplicateTurnError:
+            with outcomes_lock:
+                outcomes.append("dup")
+
+    th1 = threading.Thread(target=worker, args=("2",))
+    th2 = threading.Thread(target=worker, args=("3",))
+    th1.start()
+    th2.start()
+    th1.join()
+    th2.join()
+
+    assert sorted(outcomes) == ["dup", "ok"]
+    t2_students = [
+        t for t in client.db.get_turns(s.session_id) if t["role"] == "student" and t["tier"] == 2
+    ]
+    assert len(t2_students) == 1
+
+
+def test_exam_flow_duplicate_oral_history_renders_safely(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """exam_flow.py oral history notices must use unique keys even if tier repeats."""
+    db_path = tmp_path / "ef_dup_hist.db"
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(db_path))
+
+    harness = """
+import streamlit as st
+from src.ui.api_client import SocraApiClient
+from src.ui.pages.exam_flow import render_exam_flow
+
+client = SocraApiClient(llm_provider="mock")
+user = client.login("sv_an", "Socra@2026")["user"]
+if "seeded" not in st.session_state:
+    st.session_state["seeded"] = True
+    st.session_state["ef_owner_user_id"] = user["user_id"]
+    st.session_state["ef_attempt_id"] = "att_dup_01"
+    st.session_state["ef_active_oral_problem_id"] = "CALC_01"
+    st.session_state["ef_oral_session_id"] = "sess_dup_01"
+    st.session_state["ef_oral_started_at"] = "2099-01-01T00:00:00+00:00"
+    st.session_state["ef_oral_problem_prompt"] = r"Tính $\\lim_{x\\to 0}\\frac{e^x-1}{x}$."
+    st.session_state["ef_oral_current_tier"] = 2
+    st.session_state["ef_oral_question_latex"] = r"Tính $\\lim_{x\\to 0}\\frac{e^{2x}-1}{x}$."
+    st.session_state["ef_oral_turn_history"] = [
+        {"tier": 1, "rubric_score": 2, "feedback": "Tốt lần 1.", "sympy_status": "skipped"},
+        {"tier": 1, "rubric_score": 1, "feedback": "Lượt trùng Tầng 1.", "sympy_status": "skipped"},
+    ]
+    st.session_state["ef_stage"] = "oral"
+render_exam_flow(client, current_user=user)
+"""
+    at = AppTest.from_string(harness, default_timeout=25).run()
+    assert not at.exception
+    md_text = "\n".join(m.value for m in at.markdown)
+    assert "Tốt lần 1" in md_text
+    assert "Lượt trùng Tầng 1" in md_text
+
+
+def test_bulk_upload_templates_json_and_csv_shared_and_class_banks(tmp_path: Path):
+    """AC2: sample JSON/CSV templates validate 0 errors, upload into shared/class banks, and work in exams/oral."""
+    import json
+
+    client = SocraApiClient(db_path=tmp_path / "bulk_ok.db", llm_provider="mock", variant_seed=11)
+    gv = client.login("gv_demo", "Socra@2026")["user"]
+    sv_an = client.login("sv_an", "Socra@2026")["user"]
+    sv_minh = client.login("sv_minh", "Socra@2026")["user"]
+
+    cls_a = client.create_class("CALC-UPL-A", "Giải tích 1 - Upload A", "calculus", actor=gv)
+    cls_b = client.create_class("CALC-UPL-B", "Giải tích 1 - Upload B", "calculus", actor=gv)
+    client.enroll_student(cls_a["class_id"], "SV2024_An", actor=gv)
+    client.enroll_student(cls_b["class_id"], "SV2024_Minh", actor=gv)
+
+    # 1. Shared bank upload from JSON sample (MCQ + T/F + Essay for both subjects)
+    shared_tpl = client.get_question_upload_templates(subject=None)
+    preview_shared = client.preview_question_upload(
+        file_bytes=shared_tpl["json"],
+        filename="sample_shared.json",
+        scope="shared",
+        actor=gv,
+    )
+    assert preview_shared["ok"] is True
+    assert preview_shared["errors"] == []
+    assert preview_shared["counts"] == {"mcq": 2, "true_false": 2, "essay": 2}
+
+    imported_shared = client.import_questions(
+        items=preview_shared["valid_items"],
+        scope="shared",
+        actor=gv,
+    )
+    assert imported_shared["imported_count"] == 6
+    shared_objs = client.exams.list_objective_questions(scope="shared", actor=gv, include_answers=True)
+    shared_essays = client.exams.list_essay_problems(scope="shared", actor=gv, include_answers=True)
+    assert len(shared_objs) == 24 + 4
+    assert len(shared_essays) == 16 + 2
+
+    # Shared uploaded essay works in oral exam!
+    uploaded_shared_essay_id = next(
+        cid for cid in imported_shared["created_ids"] if cid.startswith("PROB_SHD_")
+    )
+    sess = client.start_session(
+        user_id="SV2024_An",
+        problem_id=uploaded_shared_essay_id,
+        submitted_answer_latex="8",
+        actor=sv_an,
+    )
+    assert sess.initial_sympy_result is not None
+    assert sess.initial_sympy_result.status == "correct"
+
+    # 2. Class-private bank upload from CSV sample (UTF-8-BOM) -> isolated to Class A
+    cls_tpl = client.get_question_upload_templates(subject="calculus")
+    assert cls_tpl["csv"].startswith(b"\xef\xbb\xbf")  # Excel-friendly BOM
+    preview_cls = client.preview_question_upload(
+        file_bytes=cls_tpl["csv"],
+        filename="sample_calc.csv",
+        scope="class",
+        class_id=cls_a["class_id"],
+        actor=gv,
+    )
+    assert preview_cls["ok"] is True
+    assert preview_cls["counts"] == {"mcq": 1, "true_false": 1, "essay": 1}
+    imported_cls = client.import_questions(
+        items=preview_cls["valid_items"],
+        scope="class",
+        class_id=cls_a["class_id"],
+        actor=gv,
+    )
+    assert imported_cls["imported_count"] == 3
+
+    an_qids = {q["question_id"] for q in client.exams.list_objective_questions(actor=sv_an)}
+    minh_qids = {q["question_id"] for q in client.exams.list_objective_questions(actor=sv_minh)}
+    cls_obj_ids = [cid for cid in imported_cls["created_ids"] if cid.startswith("OBJ_CLS_")]
+    cls_essay_id = next(cid for cid in imported_cls["created_ids"] if cid.startswith("PROB_CLS_"))
+    for qid in cls_obj_ids:
+        assert qid in an_qids
+        assert qid not in minh_qids
+
+    # Custom ID preserved through preview -> import, and duplicate ID rejected afterwards
+    custom_payload = json.dumps(
+        {
+            "items": [
+                {
+                    "question_id": "OBJ_CUSTOM_UPL_01",
+                    "question_type": "true_false",
+                    "subject": "calculus",
+                    "topic": "limit",
+                    "difficulty": "easy",
+                    "prompt_latex": r"$\lim_{x\to 0} x = 0$",
+                    "correct_option": "Đúng",
+                }
+            ]
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    p_custom = client.preview_question_upload(
+        custom_payload, "custom.json", scope="class", class_id=cls_a["class_id"], actor=gv
+    )
+    assert p_custom["ok"] is True
+    res_custom = client.import_questions(
+        p_custom["valid_items"], scope="class", class_id=cls_a["class_id"], actor=gv
+    )
+    assert res_custom["created_ids"] == ["OBJ_CUSTOM_UPL_01"]
+
+    p_dup = client.preview_question_upload(
+        custom_payload, "custom.json", scope="class", class_id=cls_a["class_id"], actor=gv
+    )
+    assert p_dup["ok"] is False
+    assert any("OBJ_CUSTOM_UPL_01" in e["error"] for e in p_dup["errors"])
+
+    # Uploaded class questions can build a hybrid exam for Class A!
+    exam = client.exams.create_exam(
+        actor=gv,
+        title="Đề thi từ câu hỏi Upload",
+        subject="calculus",
+        scope="class",
+        class_id=cls_a["class_id"],
+        items=[
+            {"item_type": "mcq", "question_ref_id": cls_obj_ids[0], "points": 2.0},
+            {"item_type": "true_false", "question_ref_id": "OBJ_CUSTOM_UPL_01", "points": 2.0},
+            {"item_type": "essay", "question_ref_id": cls_essay_id, "points": 6.0, "is_mandatory_oral": True},
+        ],
+    )
+    assert exam["exam_id"] in {e["exam_id"] for e in client.exams.list_exams_for_user(actor=sv_an)}
+    assert exam["exam_id"] not in {e["exam_id"] for e in client.exams.list_exams_for_user(actor=sv_minh)}
+
+
+def test_bulk_upload_validation_errors_and_rbac_student_blocked(tmp_path: Path):
+    """AC2: malformed files report friendly row errors without crashing; students are blocked."""
+    client = SocraApiClient(db_path=tmp_path / "bulk_err.db", llm_provider="mock")
+    gv = client.login("gv_demo", "Socra@2026")["user"]
+    sv_an = client.login("sv_an", "Socra@2026")["user"]
+    cls_calc = client.create_class("CALC-ERR", "Giải tích 1 - Err", "calculus", actor=gv)
+    sample = client.get_question_upload_templates(subject="calculus")
+
+    # RBAC: student & anonymous CANNOT preview or import
+    for bad_actor in (sv_an, None):
+        with pytest.raises(PermissionError):
+            client.preview_question_upload(sample["json"], "x.json", scope="shared", actor=bad_actor)
+        with pytest.raises(PermissionError):
+            client.import_questions([], scope="shared", actor=bad_actor)
+        with pytest.raises(PermissionError):
+            client.upload_questions_from_file(sample["csv"], "x.csv", scope="shared", actor=bad_actor)
+
+    # Fatal file errors return structured fatal_error without crashing
+    fatal_cases = [
+        (b"hello", "questions.txt"),
+        (b"", "empty.csv"),
+        (b"\xff\xfe\x00\x01", "bad_utf8.csv"),
+        (b"{not valid json", "broken.json"),
+        (b'"just a string"', "str.json"),
+        (b'{"foo": []}', "missing_key.json"),
+        (b"col1,col2\n1,2\n", "bad_headers.csv"),
+        (b"question_type,subject,topic,prompt_latex\n", "header_only.csv"),
+    ]
+    for payload, fname in fatal_cases:
+        res = client.preview_question_upload(payload, fname, scope="shared", actor=gv)
+        assert res["ok"] is False
+        assert res["fatal_error"]
+
+    # Row-by-row validation on mixed CSV (1 valid + multiple invalid rows)
+    mixed_csv = (
+        "question_id,question_type,subject,topic,difficulty,prompt_latex,"
+        "option_a,option_b,option_c,option_d,correct_option,explanation,"
+        "expected_answer_latex,check_type\n"
+        "OBJ_MIX_OK,mcq,calculus,limit,easy,Tính lim x->0 sin(x)/x,0,1,2,3,B,Chuẩn,,\n"
+        "CALC_01,essay,calculus,limit,easy,Trùng mã đề gốc,,,,,,1,value\n"
+        ",mcq,algebra,determinant,easy,Sai môn lớp GT,1,2,3,4,A,,,\n"
+        ",mcq,calculus,matrix,easy,Sai chuyên đề,1,2,3,4,A,,,\n"
+        ",mcq,calculus,limit,easy,Thiếu đáp án đúng,1,2,3,4,Z,,,\n"
+        ",true_false,calculus,derivative,easy,Sai Đúng/Sai,,,,,MAYBE,,,\n"
+        ",essay,calculus,integral,easy,LaTeX hỏng,,,,,,\\frac{1}{,value\n"
+        ",essay,calculus,integral,easy,Check type lạ,,,,,,1,unknown_check\n"
+    ).encode("utf-8")
+
+    prev = client.preview_question_upload(
+        mixed_csv, "mixed.csv", scope="class", class_id=cls_calc["class_id"], actor=gv
+    )
+    assert prev["ok"] is False
+    assert prev["fatal_error"] == ""
+    assert len(prev["valid_items"]) == 1
+    assert len(prev["errors"]) >= 7
+    err_rows = {e["row"] for e in prev["errors"]}
+    assert {"Dòng 3", "Dòng 4", "Dòng 5", "Dòng 6", "Dòng 7", "Dòng 8", "Dòng 9"}.issubset(err_rows)
+
+    # Strict upload rejects without writing anything
+    with pytest.raises(ValueError):
+        client.upload_questions_from_file(
+            mixed_csv, "mixed.csv", scope="class", class_id=cls_calc["class_id"], actor=gv, skip_invalid=False
+        )
+    assert client.exams.list_objective_questions(scope="class", class_id=cls_calc["class_id"], actor=gv) == []
+
+    # Explicit skip_invalid imports only the valid row
+    imported = client.upload_questions_from_file(
+        mixed_csv, "mixed.csv", scope="class", class_id=cls_calc["class_id"], actor=gv, skip_invalid=True
+    )
+    assert imported["imported_count"] == 1
+    assert imported["created_ids"] == ["OBJ_MIX_OK"]
+    assert imported["skipped_error_count"] >= 7
+
+
+def test_ui_teacher_quick_upload_button_and_bank_upload_panel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """AC2 UI: Teacher sees quick upload CTA immediately on login and template buttons in Bank tab."""
+    db_path = tmp_path / "ui_upload_panel.db"
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("SOCRA_DB_PATH", str(db_path))
+
+    seed_client = SocraApiClient(db_path=db_path, llm_provider="mock")
+    gv = seed_client.login("gv_demo", "Socra@2026")["user"]
+    seed_client.create_class("CALC1-UPL-UI", "Giải tích 1 - UI Upload", "calculus", actor=gv)
+
+    at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=25).run()
+    assert not at.exception
+    _login_ui(at, "gv_demo")
+    assert not at.exception
+
+    # Quick-access button visible immediately on Teacher landing screen
+    assert any(b.key == "td_btn_quick_open_bank_upload" for b in at.button)
+    at.button(key="td_btn_quick_open_bank_upload").click().run()
+    assert not at.exception
+    assert at.radio(key="td_active_view").value == "bank"
+
+    # Upload panel controls are immediately visible above sub-tabs
+    assert any(r.key == "td_bank_upload_scope" for r in at.radio)
+    assert any("Tải câu hỏi hàng loạt" in h.value for h in at.html)
+    dl_buttons = at.get("download_button")
+    assert len(dl_buttons) == 2
+    dl_labels = {b.proto.label for b in dl_buttons}
+    assert "Mẫu .json" in dl_labels
+    assert "Mẫu .csv (Excel)" in dl_labels
+    # Existing manual creation forms remain intact
+    assert any(r.key == "td_bank_obj_type" for r in at.radio)
+    assert any(b.key == "td_btn_create_exam" for b in at.button)

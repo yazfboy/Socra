@@ -13,6 +13,7 @@ All backend reads/writes pass strictly through `SocraApiClient` (`client.learnin
 from __future__ import annotations
 
 import html
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -518,7 +519,12 @@ def _render_mistakes_history_tab(
                     "Mức hiểu": lvl_text,
                 }
             )
-        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+        st.dataframe(
+            pd.DataFrame(rows),
+            width="stretch",
+            hide_index=True,
+            key=f"lh_history_table_{subject}",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -576,9 +582,12 @@ def _render_comprehensive_tab(
         )
 
         selected_answers: dict[str, str] = {}
+        seen_qids: Counter[str] = Counter()
         for idx, q in enumerate(questions, start=1):
             qid = q["question_id"]
-            with st.container(border=True, key=f"lh_comp_q_{test_id}_{qid}"):
+            seen_qids[qid] += 1
+            ksuf = qid if seen_qids[qid] == 1 else f"{qid}_{idx}"
+            with st.container(border=True, key=f"lh_comp_q_{test_id}_{ksuf}"):
                 st.html(
                     chip_row(
                         [
@@ -595,7 +604,7 @@ def _render_comprehensive_tab(
                     options=opt_keys,
                     index=None,
                     format_func=lambda k, m=opt_labels: m.get(k, k),
-                    key=f"lh_comp_ans_{test_id}_{qid}",
+                    key=f"lh_comp_ans_{test_id}_{ksuf}",
                     label_visibility="collapsed",
                 )
                 if choice is not None:
@@ -738,7 +747,12 @@ def _render_comprehensive_tab(
         for m in comparison["timeline"]
     ]
     st.caption("Các mốc kiểm tra tổng hợp lệ theo thời gian:")
-    st.dataframe(pd.DataFrame(timeline_rows), width="stretch", hide_index=True)
+    st.dataframe(
+        pd.DataFrame(timeline_rows),
+        width="stretch",
+        hide_index=True,
+        key=f"lh_ba_timeline_{subject}",
+    )
 
 
 # ---------------------------------------------------------------------------
