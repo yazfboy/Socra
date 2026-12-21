@@ -1952,7 +1952,7 @@ def render_teacher_dashboard(
                 '<p class="sc-note">Cần nạp nhanh nhiều câu hỏi Trắc nghiệm, Đúng/Sai hoặc Tự luận?</p>'
             )
             st.button(
-                "Tải file câu hỏi (.json / .csv)",
+                "Tải đề lên",
                 icon=":material/upload_file:",
                 on_click=_open_bank_upload_view,
                 key="td_btn_quick_open_bank_upload",

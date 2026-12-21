@@ -24,7 +24,6 @@ from src.ui.pages.learning_hub import render_learning_hub
 from src.ui.pages.student_flow import render_student_flow
 from src.ui.pages.teacher_dashboard import render_teacher_dashboard
 from src.ui.styles import (
-    SUBJECT_LABELS,
     brand_html,
     brand_icon,
     chip,
@@ -33,7 +32,6 @@ from src.ui.styles import (
 )
 
 _ROLE_LABELS = {"student": "Sinh viên", "teacher": "Giảng viên"}
-_GRADER_LABELS = {"env": "Theo file .env", "mock": "Mock, không cần mạng"}
 _STUDENT_VIEWS: dict[str, str] = {
     "practice": "Vấn đáp từng bài",
     "exams": "Bài kiểm tra đa định dạng",
@@ -114,34 +112,8 @@ def _perform_logout(client: SocraApiClient) -> None:
     _clear_user_workspace_state()
 
 
-def _runtime_facts_html(client: SocraApiClient) -> str:
-    """What is grading, reading photos and storing data right now."""
-    runtime = client.get_runtime_status()
-    problems = client.list_problems()
-    per_subject = ", ".join(
-        f"{sum(p.get('subject') == code for p in problems)} {name}" for code, name in SUBJECT_LABELS.items()
-    )
-    facts = {
-        "Đang chấm bằng": (
-            "Mock" if runtime["is_mock"] else f"{runtime['llm_provider'].capitalize()} ({runtime['llm_model']})"
-        ),
-        "Đọc ảnh viết tay": (
-            f"{runtime['ocr_provider'].capitalize()}, đã có API key"
-            if runtime["ocr_api_ready"]
-            else "Chưa có API key, sinh viên phải tự gõ lại đáp án"
-        ),
-        "Ngân hàng đề": f"{len(problems)} bài ({per_subject})",
-        "Cơ sở dữ liệu": Path(runtime["db_path"]).name,
-    }
-    rows = "".join(f"<div><dt>{html.escape(k)}</dt><dd>{html.escape(v)}</dd></div>" for k, v in facts.items())
-    return f'<dl class="sc-facts">{rows}</dl>'
-
-
 def _render_header(client: SocraApiClient, current_user: Optional[dict[str, Any]]) -> None:
     """Site header. It lives in st.sidebar; theme.css lays that out as a top bar."""
-    runtime = client.get_runtime_status()
-    grader = "Mock" if runtime["is_mock"] else runtime["llm_provider"].capitalize()
-
     logout_clicked = False
     with st.sidebar, st.container(key="sc_header", horizontal=True, vertical_alignment="center"):
         st.html(brand_html())
@@ -158,20 +130,10 @@ def _render_header(client: SocraApiClient, current_user: Optional[dict[str, Any]
                 f"{chip(role_label, role_tone, 'lock')}"
                 "</div>"
             )
+            with st.container(key="sc_settings", horizontal=True, vertical_alignment="center"):
+                logout_clicked = st.button("Đăng xuất", key="socra_btn_logout")
         else:
             st.html('<span class="sc-header-tagline">Cổng LMS &amp; Vấn đáp Toán Đại cương</span>')
-
-        with st.container(key="sc_settings", horizontal=True, vertical_alignment="center"):
-            with st.popover(f"Máy chấm: {grader}", icon=":material/tune:"):
-                st.selectbox(
-                    "Nguồn chấm",
-                    options=list(_GRADER_LABELS),
-                    format_func=_GRADER_LABELS.__getitem__,
-                    key="socra_llm_mode_select",
-                )
-                st.html(_runtime_facts_html(client))
-            if current_user is not None:
-                logout_clicked = st.button("Đăng xuất", key="socra_btn_logout")
 
     if logout_clicked:
         _perform_logout(client)
@@ -304,8 +266,7 @@ def main() -> None:
     )
     inject_academic_css()
 
-    mode = st.session_state.get("socra_llm_mode_select", "env")
-    client = _get_client(provider_override="mock" if mode == "mock" else None)
+    client = _get_client()
     current_user = _restore_authenticated_user(client)
 
     _render_header(client, current_user)

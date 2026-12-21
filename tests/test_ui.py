@@ -994,9 +994,11 @@ def test_ui_teacher_quick_upload_button_and_bank_upload_panel(
     _login_ui(at, "gv_demo")
     assert not at.exception
 
-    # Quick-access button visible immediately on Teacher landing screen
-    assert any(b.key == "td_btn_quick_open_bank_upload" for b in at.button)
-    at.button(key="td_btn_quick_open_bank_upload").click().run()
+    # Grader selector popover removed; quick-access button labeled "Tải đề lên" visible immediately
+    assert not any(s.key == "socra_llm_mode_select" for s in at.selectbox)
+    quick_btn = next(b for b in at.button if b.key == "td_btn_quick_open_bank_upload")
+    assert quick_btn.label == "Tải đề lên"
+    quick_btn.click().run()
     assert not at.exception
     assert at.radio(key="td_active_view").value == "bank"
 

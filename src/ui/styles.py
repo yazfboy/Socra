@@ -265,15 +265,9 @@ def sanitize_error_message(exc: Exception) -> str:
     if "ready to finish" in low or "already completed" in low:
         return "Phiên vấn đáp đã đủ câu trả lời. Hãy bấm **Xem kết quả** để hoàn tất."
     if "api_key" in low or "api key" in low or "unauthenticated" in low or "401" in low or "403" in low:
-        return (
-            "API key chưa có hoặc không đúng. Điền key vào file `.env`, "
-            "hoặc mở **Máy chấm** ở góc trên bên phải và chọn Mock để chạy không cần mạng."
-        )
+        return "API key chưa được cấu hình hoặc không hợp lệ. Vui lòng kiểm tra cấu hình môi trường rồi thử lại."
     if "429" in low or "resource_exhausted" in low or "quota" in low or "rate limit" in low:
-        return (
-            "Dịch vụ AI tạm chạm giới hạn lượt gọi (429). Đợi vài giây rồi bấm lại, "
-            "hoặc chuyển sang Mock trong mục **Máy chấm**."
-        )
+        return "Dịch vụ AI tạm chạm giới hạn lượt gọi (429). Vui lòng đợi vài giây rồi thử lại."
     if "timeout" in low or "connection" in low or "network" in low or "503" in low or "unavailable" in low:
         return "Mất kết nối tới dịch vụ chấm. Đợi vài giây rồi bấm lại nút vừa rồi."
     return f"Chưa làm được bước này: {msg or type(exc).__name__}. Bấm lại, nếu vẫn lỗi hãy báo giảng viên."
